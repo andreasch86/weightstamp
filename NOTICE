@@ -1,0 +1,15 @@
+weightstamp
+Copyright 2026 The weightstamp Authors
+
+Licensed under the Apache License, Version 2.0.
+
+weightstamp is an independent project. It is designed to extend, and to be
+compatible with, the OpenSSF model-signing library
+(https://github.com/sigstore/model-transparency, copyright The Sigstore
+Authors, Apache License 2.0) and the OpenSSF Model Signing specification
+(https://github.com/ossf/model-signing-spec). It is not an OpenSSF or
+Sigstore project and is not endorsed by either.
+
+This repository does not yet contain code or text copied from those or any
+other projects. When it does, each source and its licence will be recorded
+here, in the file concerned and in THIRD_PARTY_NOTICES.md.
