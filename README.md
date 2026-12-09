@@ -17,9 +17,9 @@ added when those checks exist and report something real.</sub>
 implementation that adds quantum-resistant signing and verification to
 machine-learning model artefacts. It extends the
 [OpenSSF model-signing library](https://github.com/sigstore/model-transparency)
-and creates no signature format of its own. The aim is to help the community
-and to offer the work upstream. The licence is Apache 2.0, and there is no
-paid layer.
+and, outside one clearly labelled experiment, creates no signature format
+of its own. The aim is to help the community and to offer the work
+upstream. The licence is Apache 2.0, and there is no paid layer.
 
 It is an independent project. It is not an OpenSSF or Sigstore project, and
 neither has reviewed or endorsed it.
@@ -49,17 +49,23 @@ sign-off) and a code of conduct arrive with the "Foundations" milestone.
 
 * **Commands:** `sign`, `verify` and `inspect` (a small `keygen` for local
   keys is proposed).
-* **Two signatures by default.** One traditional signature, ECDSA P-384, in
-  the upstream library's current format, designed so that today's upstream
-  tools can verify it. One post-quantum signature, ML-DSA-87, in a second
-  file that follows Sigstore's draft of its next bundle format (version 2).
-  That draft is still marked unstable, so this part is experimental.
+* **Two signatures by default.** Post-quantum algorithms are designed to
+  withstand a future large quantum computer, which could break today's
+  traditional signature algorithms; they are also much newer. Signing with
+  one of each keeps a model protected if either kind is later broken,
+  provided the verifier insists on both. One traditional signature, ECDSA
+  P-384, in the upstream library's current format, designed so that today's
+  upstream tools can verify it. One post-quantum signature, ML-DSA-87, in a
+  second file that follows Sigstore's draft of its next bundle format
+  (version 2). That draft is still marked unstable, so this part is
+  experimental.
 * **Verification checks every signature present**, and by default requires
   both a traditional and a post-quantum signature to be valid.
 * **Algorithms are chosen by policy**, never hard-coded.
 * **An experimental RFC 10073 mode** that combines the two algorithms into
   one composite signature. It is off unless explicitly enabled and is not
-  proposed upstream.
+  proposed upstream. No upstream format can carry such a signature, so the
+  experiment would keep it in a private file of its own.
 * **Keys** in local files first, then in Google Cloud Key Management
   Service.
 
@@ -89,7 +95,6 @@ The full list is in [docs/assurance/limitations.md](docs/assurance/limitations.m
 | [docs/glossary.md](docs/glossary.md) | The shared language used in code, tests and documents |
 | [docs/decisions/](docs/decisions/) | Architecture decision records (MADR) |
 | [docs/upstream/review-2026-12-09.md](docs/upstream/review-2026-12-09.md) | What exists upstream, what is planned, and where this project can help |
-| [docs/upstream/proposal-draft.md](docs/upstream/proposal-draft.md) | Draft notes for a proposal to the upstream maintainers; not posted |
 | [docs/assurance/algorithm-status.md](docs/assurance/algorithm-status.md) | Dated review of which algorithms have no known break |
 | [docs/assurance/limitations.md](docs/assurance/limitations.md) | What the project does not do and does not claim |
 | [docs/references.md](docs/references.md) | Every standard, specification, paper and upstream source relied on |

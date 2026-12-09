@@ -1,7 +1,9 @@
 # weightstamp — plan
 
-Quantum-resistant signing and verification for machine-learning model
-artefacts, built as an extension of the OpenSSF model-signing library.
+A free, fully open-source Python 3.12 reference implementation of
+quantum-resistant signing and verification for machine-learning model
+artefacts, built as an extension of the OpenSSF model-signing library. The
+aim is to help the community and to offer the work upstream.
 
 **Status:** awaiting your approval · **Brief replaced, upstream reviewed and
 rulings recorded:** 2026-12-09 · **Earlier research and rulings:** 2026-12-05
@@ -13,15 +15,16 @@ decision records [0001](decisions/0001-language-and-tooling.md),
 [0003](decisions/0003-hybrid-signatures.md),
 [0004](decisions/0004-licensing-and-attribution-policy.md) ·
 [upstream review](upstream/review-2026-12-09.md) ·
-[draft proposal](upstream/proposal-draft.md) ·
+draft proposal (delivered to you as a file; not published) ·
 [algorithm status](assurance/algorithm-status.md) ·
 [limitations](assurance/limitations.md) · [references](references.md)
 
 This plan replaces the one written for the earlier brief. Nothing below is
 built yet. Your first task, the upstream review, is done (section 2). Per
 your order of work I now stop until you approve this plan, the glossary and
-the first decision records. The documents sit in a local Git repository that
-is not yet on GitHub (section 9 explains the one step that needs you).
+the first decision records. You created the public repository on 2026-12-09
+and asked for the documents to be committed to `main`; section 9 records
+what was pushed.
 
 `weightstamp` is an independent project that extends and credits the OpenSSF
 model-signing library. It is not an OpenSSF or Sigstore project, and neither
@@ -39,7 +42,7 @@ has reviewed or endorsed it.
 | Language | Python 3.12 |
 | Commands | `sign`, `verify`, `inspect` |
 | First cloud key provider | Google Cloud Key Management Service |
-| Upstream | the OpenSSF model-signing library (repository `sigstore/model-transparency`, package `model-signing`) and its specification (`ossf/model-signing-spec`) |
+| Upstream | the OpenSSF model-signing library (repository `sigstore/model-transparency`, package `model-signing`) and its specification (`ossf/model-signing-spec`), and Sigstore's bundle formats (`sigstore/protobuf-specs`) |
 
 ## 2. First task: the upstream review
 
@@ -57,7 +60,8 @@ throughout: discussions on issues and pull requests could be read only
 through a tool that summarises pages, so every position attributed to a
 maintainer is "as relayed" until it has been re-read at source.
 
-The [draft proposal](upstream/proposal-draft.md) is briefing notes, not a
+The draft proposal (delivered to you as a file, not published; section 9)
+is briefing notes, not a
 message to paste: Sigstore's policy on AI assistance, which covers the
 library's repository, requires contributors to disclose such assistance and
 not to let AI speak for them [R-SIGSTORE-AI-POLICY]. **You must rewrite it
@@ -81,9 +85,9 @@ project, and I will not do so.
 | Ruling | Record and timing | The question |
 |---|---|---|
 | Hash function | ADR 0005, before any signing code | Upstream fixes SHA-256 for the model's root digest and for the signing input of bundle version 2, which caps collision strength below the level ML-DSA-87 is designed for. Changing it on our own would be a new format (hard rule 2). I expect to recommend following upstream, stating the cap as a limitation and raising it there. |
-| Licence terms of copied test material | ADR 0004, before anything is copied | NIST's test vectors carry NIST's own notice, and vectors printed in RFCs the IETF Trust's terms; neither is one of the four licences. Upstream's test cases and the specification's schemas and test suite are Apache-2.0; copying them in is recorded for your confirmation. |
+| Licence terms of copied material | ADR 0004, before anything is copied | NIST's test vectors carry NIST's own notice, and vectors printed in RFCs the IETF Trust's terms; neither is one of the four licences. Upstream's test cases and the specification's schemas and test suite are Apache-2.0; copying them in is recorded for your confirmation. The Contributor Covenant's text is offered under CC BY-SA 4.0, also outside the four: either you admit it by name, or `CODE_OF_CONDUCT.md` links to it instead of copying it. |
 | Two structural coverage exclusions | ADR 0009, milestone Foundations | Function bodies that are a bare `...`, and `if TYPE_CHECKING:` import blocks. |
-| Any further dependency licence | When the lockfile is built, milestone Foundations | Two are already in sight: `fqdn` (MPL-2.0), wanted by the bill-of-materials tool, and `mldsa` (CC0-1.0 or 0BSD), the test-only independent verifier. Each is replaced by something that needs no exception, or brought to you by name. |
+| Any further dependency licence | When the lockfile is built, milestone Foundations | Five are already in sight (ADR 0004): `fqdn` (MPL-2.0), `isoduration` (ISC), `chardet` (0BSD) and `defusedxml` (PSF-2.0), which the bill-of-materials tool brings in (`defusedxml` also comes with the vulnerability auditor), and `mldsa` (CC0-1.0 or 0BSD), the test-only independent verifier. Each is replaced by something that needs no exception, or brought to you by name. Until the first four are settled those two tools cannot enter the lockfile, so there is no bill of materials, and with it no licence gate, no generated notices and no vulnerability audit. |
 
 **Smaller defaults I will apply unless you object:**
 
@@ -94,6 +98,8 @@ project, and I will not do so.
 | `CITATION.cff` names you by GitHub handle | Until you give me the name you want published. |
 | The "Cloud keys" milestone needs a Google Cloud project from you | Two software-protected keys (about US$0.12 a month at the published rate) and permission for a workload-identity link from GitHub Actions. |
 | The upstream library is pinned to a known-good commit, or to its next release | Its last release is over a year old, and a maintainer is reported as saying a new one is needed to carry the proper dependencies. The pin is recorded in ADR 0006. |
+| The public repository starts from one new first commit; the earlier local history is not published | The local history was written for the earlier brief (section 9). The alternative is to publish it as it is. |
+| The draft proposal is delivered to you as a file and left out of what is pushed until you have posted your own text | Published beside your own comment, an AI-drafted one could be read as AI speaking for you (section 9). The alternative is to publish it with the other documents. |
 
 ## 4. The design in brief
 
@@ -101,14 +107,20 @@ Approving the plan approves this direction; sections 5 to 7 give the detail.
 
 | Point | Proposed |
 |---|---|
-| Shape | A separate Apache-2.0 Python package that depends on the upstream `model-signing` library and reuses its hashing, manifest and signed statement, so what is signed is upstream's own content. It adds ML-DSA to the library's key and certificate methods, which are the library's own code. |
+| Shape | A separate Apache-2.0 Python package that depends on the upstream `model-signing` library and reuses its hashing, manifest and signed statement, so what is signed is upstream's own content. It adds ML-DSA to two of the ways of signing that the library implements itself: with a key the signer manages (the *key* method) and with a certificate from the signer's own certificate authority (the *certificate* method). It leaves alone the hardware-token method and the method that goes through Sigstore's public service, which Sigstore's own client is expected to cover. |
 | Formats | No new format. The traditional signature is produced by upstream code, unchanged, in today's format. The ML-DSA signature follows Sigstore's bundle version 2 and its signing input exactly as upstream defines them; that draft is unstable, so this path is experimental. ML-DSA is never put into today's bundle version: Sigstore's Go client refuses it. |
 | Hybrid, and its known weakness | Two signature files plus policy, as you ruled (ADR 0003). Signing writes both by default; verification checks every signature present and by default requires one traditional and one post-quantum signature, both valid. Policy, never code, chooses the algorithms. The weakness: two files are separable — delete one and the other still verifies on its own — so protection rests on the verifier's policy requiring both, and a stock upstream verifier given only the traditional file accepts it. This is the policy gap to raise upstream. |
-| Parameter set | ML-DSA-87 by default for offline signing. Sigstore's logged path currently accepts ML-DSA-44 only; this project does no logged signing. |
+| Strength of ML-DSA | ML-DSA comes in three strengths (parameter sets): 44, 65 and 87. The default here is the strongest, ML-DSA-87, used with a key the signer manages. Sigstore's public transparency log, which records signatures, currently accepts only ML-DSA-44; this project does not send signatures to that log. |
 
-**Not doing:** keyless or logged post-quantum signing; any new bundle or
-envelope format; hybrid or composite signatures inside a bundle as a
-proposal; a new test harness; a second upstream issue.
+**Not doing:** post-quantum signing through Sigstore's public services —
+"keyless" signing, where a short-lived certificate tied to a sign-in
+identity replaces a long-lived key, and "logged" signing, where each
+signature is recorded in a public transparency log; any new bundle or
+envelope format (the file the composite experiment would need is the one
+open question, section 5); hybrid or composite signatures inside a bundle
+as a proposal; a new test harness; a second issue on the library (the topic
+stays on #595; a separate issue on the specification is raised only if the
+maintainers welcome it, section 10).
 
 ## 5. Rules that could not be met as written
 
@@ -126,6 +138,7 @@ written. The conflicts:
 | Rule or requirement | Conflict | Handling |
 |---|---|---|
 | 1 — no home-made primitives | RFC 10073 calls a composite signature scheme a "primitive", and no maintained Python library ships it; building one means owning the code that joins two library signatures | **Ruling.** Not in the default path. Permitted only as a labelled experiment: own module, off unless explicitly enabled, library calls only, checked against the RFC's test vectors, never proposed upstream (ADR 0003) |
+| 2 — no new format, in the experiment | When switched on, the experiment has to store a composite signature, and no upstream format can carry one | Not covered by your ruling on the experiment. Proposed: a private file, named and typed as experimental, that no upstream tool reads; never described as a format and never offered upstream (ADR 0003, term 8). Say if you would rather the experiment wrote no file at all |
 | 2 — the algorithms named | Ed25519's standing has been uncertain since early December 2026 ([algorithm status](assurance/algorithm-status.md)) | **Ruling.** Default pairing ML-DSA-87 + ECDSA P-384 |
 | 2 — hybrid signatures and the format | They do not fit: a bundle carries exactly one signature, and Sigstore has declined hybrid signatures inside a bundle [R-SIGSTORE-BUNDLE], [R-SIGSTORE-PQC] | **Ruling.** Two separate signature files plus a verifier policy that requires both. The gap — no upstream verification policy or file layout for two signatures — is documented in ADR 0003 and ADR 0006 and raised in the draft proposal (its question 4) |
 | 2 — "extend the library" | The library has no public extension point for a signer, and its last release is over a year old | A separate package that depends on upstream; new code written as upstream-shaped pieces, each small enough to offer as one pull request (section 6); the dependency pinned (ADR 0006) |
@@ -133,7 +146,7 @@ written. The conflicts:
 | Licensing — MIT, BSD and Apache 2.0 only | Eight packages that the brief, the tooling or the upstream library require fall outside those licences | **Ruling.** Eight exceptions admitted by name (ADR 0004); anything else stops the build |
 | Testing — official NIST known-answer vectors | The library signs only with fresh randomness, so NIST's signature-*generation* vectors cannot be reproduced byte for byte | Run the official key-generation and verification vectors; use the generation vectors as verification cases; evidence signing by round trips and an independent verifier. Stated in the limitations |
 | GitHub — create the public repository with `gh` | GitHub refused the request from this session, and the session may only create private repositories | You create the empty public repository; I do everything after that (section 9) |
-| GitHub — Projects board | Needs a token with the `project` scope, which this session does not have [R-GH-PROJECTS] | I prepare a one-command script; you run it (section 9) |
+| GitHub — Projects board | Needs a token with the `project` scope, which this session does not have [R-GH-PROJECTS], so I can neither create the board nor keep it current (order of work, step 4) | I prepare a one-command script; you run it, and you choose how the board is kept current (section 9) |
 | Contributions — sign-off | A sign-off is a personal declaration under the Developer Certificate of Origin [R-DCO]; an AI assistant cannot make one, and most commits here are written with AI assistance | **Ruling.** You review and merge every pull request and the merge carries your sign-off; AI-assisted commits carry `Assisted-by:`; the assistant never adds `Signed-off-by` (ADR 0010) |
 | Standards mapping — CNSA 2.0 | CNSA 2.0 names ML-DSA-87 with no hybrid, and SHA-384 or SHA-512 for hashing; the default here is a hybrid and upstream's formats use SHA-256 [R-CNSA2-PKIX] | The mapping records alignment of algorithm choice only — the post-quantum signature uses the parameter set the scheme names — and says plainly what falls outside it. Never a claim of compliance |
 
@@ -212,19 +225,24 @@ model's signature set.
 
 | File | In plain words |
 |---|---|
-| Traditional | What upstream's tool writes today: a Sigstore bundle of today's version, holding the statement — the list of every file in the model with its digest — in a signed wrapper (a DSSE envelope) with one ECDSA P-384 signature. It keeps upstream's default name, `model.sig`, so a stock upstream tool finds and verifies it. |
+| Traditional | What upstream's tool writes today: a Sigstore bundle of today's version, holding the statement — the list of every file in the model with its digest — in a signed wrapper (a DSSE envelope) with one ECDSA P-384 signature. It keeps upstream's default name, `model.sig`; a stock upstream tool verifies it when given that path (upstream's `verify` always takes the signature's path explicitly). |
 | Post-quantum | A bundle of Sigstore's draft version 2, holding the same statement and one ML-DSA-87 signature made over the short signing input that the draft defines. It carries no copy of the public key: the verifier supplies the key from its own trust store. |
 
 Each file is checked against the model on disk, so a file taken from another
 model is rejected. The second file's name and the layout of the pair are
 provisional: they follow whatever upstream's open discussion on several
-claims per model settles, and until then ours is a gap recorded in ADR 0006.
+signed claims per model settles, and until then ours is a gap recorded in
+ADR 0006.
 
 **Provenance** (ADR 0012, written before that code). Upstream's predicate
 allows no extra fields, so provenance cannot ride inside the model-signing
 statement. It is a second statement — producer, materials, training-data
-manifest; the SLSA provenance predicate where it fits — signed in the same
-way. ADR 0012 decides where it is stored.
+manifest — carried in an existing predicate type, the SLSA provenance
+predicate first, and signed in the same way. If no existing predicate fits,
+I stop and ask before defining one of our own, which would be a new format
+under hard rule 2. Where the second statement and its signatures are stored
+follows upstream's open discussion on several signed claims per model and is
+provisional until then (ADR 0012).
 
 ## 7. Testing
 
@@ -241,7 +259,7 @@ at that commit and pass at the next. Its record goes into the evidence pack.
 | Known-answer | NIST ACVP ML-DSA key-generation and verification vectors [R-ACVP-MLDSA]; Wycheproof vectors for ML-DSA and ECDSA P-384 [R-WYCHEPROOF]; RFC 6979 for deterministic ECDSA P-384 [R-RFC6979]; RFC 10073 Appendix E for the experiment only [R-RFC10073]. No published vectors exist yet for the signing input of bundle version 2; producing some that others can check is part of the upstream work (section 10) |
 | Tamper | Changed, added or removed file; swapped signature; downgraded algorithm; missing half of a hybrid (one of the two signature files removed); an extra signature in an envelope; an ML-DSA signature presented in today's bundle version; untrusted key; malformed bundle — each must fail for the *named* failure reason (ADR 0003) |
 | Provider contract | One suite that every key provider must pass (local file, Cloud KMS fake) |
-| Independent verifier | Our ML-DSA signatures verify under a second, independent implementation, and its test signatures under ours (a test-only dependency whose licence needs your ruling, section 3) |
+| Independent verifier | Our ML-DSA signatures verify under a second, independent implementation (a verify-only, test-only dependency whose licence needs your ruling, section 3) |
 | Compatibility with upstream | Upstream's own test cases and the specification's test suite run against our adapter [R-OMS-CONFORMANCE]; our traditional signature file verifies with the stock upstream tool; models signed by upstream verify with ours, under an explicit non-default policy, because they carry no post-quantum signature |
 | End-to-end | The README quick start is executed in CI, verbatim |
 | Live cloud keys (opt-in) | Real Cloud KMS keys, run on demand and before release |
@@ -260,13 +278,13 @@ blocks. Any further exclusion needs a decision record of its own.
 | `docs/architecture/` | Mermaid diagrams: system context, containers, components, domain model, sequences for sign and verify, data-flow threat model |
 | `docs/decisions/` | 0001 language and tooling · 0002 cryptographic library · 0003 hybrid signatures · 0004 licensing and attribution · 0005 hash function · 0006 relationship to the upstream format · 0007 key provider design · 0008 crypto-agility policy · 0009 coverage policy · 0010 contribution policy · 0011 release signing · 0012 provenance format · 0013 documentation site |
 | `docs/assurance/` | Threat model, standards mapping, algorithm status, limitations, cryptographic and software bills of materials (CycloneDX), test evidence report |
-| `docs/upstream/` | The review, the draft proposal and later notes for upstream |
+| `docs/upstream/` | The review and later notes for upstream; the draft proposal joins them only once you have posted your own text (section 9) |
 | `docs/reports/` | One short report per milestone |
 | `README.md` | Opens with the rule-5 notice, word for word: "Pre-release reference implementation. Not independently audited. Not for production use. Provided as is, without warranty." The same notice appears in the command-line help. Then what the project is, prominent credit to upstream, a five-minute quick start and the known limitations |
 | `LICENSE`, `NOTICE` | Apache 2.0. The notice names The weightstamp Authors and credits upstream. Every source file carries a licence header naming The weightstamp Authors (text in ADR 0004), checked in CI |
 | `SECURITY.md` | How to report a vulnerability privately (proposed: GitHub's private vulnerability reporting, so that no e-mail address need be published); best-effort response; no guaranteed response times |
 | `CONTRIBUTING.md` | Sign-off required from every contributor [R-DCO]; the test-first protocol; `Assisted-by:` trailers (ADR 0010) |
-| `CODE_OF_CONDUCT.md` | Contributor Covenant [R-COVENANT] |
+| `CODE_OF_CONDUCT.md` | Contributor Covenant [R-COVENANT], copied only after your ruling on its licence (CC BY-SA 4.0), otherwise adopted by link (ADR 0004, ADR 0010) |
 | `CITATION.cff` | How to cite the project; credits the upstream library prominently |
 | `THIRD_PARTY_NOTICES.md` | Generated from the software bill of materials: name, version, licence, copyright notice |
 
@@ -275,7 +293,8 @@ entries in `references.md` (standard, version, date, link). Wording rule
 throughout: "designed to align with" for standards, "compatible with" for
 other projects — never certified, validated, audited or compliant, and
 nothing that implies endorsement by upstream; a CI job fails on those words
-outside a disclaimer. The standards mapping covers FIPS 204, NIST IR 8547,
+and their noun forms outside a disclaimer or an allow-listed technical use
+(ADR 0001). The standards mapping covers FIPS 204, NIST IR 8547,
 CNSA 2.0, the UK NCSC migration timelines, SLSA and the NIST AI Risk
 Management Framework, each entry dated and tied to a test or document.
 
@@ -298,12 +317,25 @@ sunset dates and a review-by date (ADR 0008).
 
 ## 9. GitHub
 
-**The one step that needs you now.** Please create an **empty, public**
-repository named `weightstamp` under `andreasch86` — no README, no licence,
-no `.gitignore` — and allow the Claude GitHub App to access it. I cannot
-create it: GitHub refused the request, and this session may only create
-private repositories. Once it exists I attach it to this session, push these
-documents on a branch and open the first pull request for you to merge.
+**Where things stand (2026-12-09).** You created the public repository
+`andreasch86/weightstamp` and asked for the documents to be committed to
+`main` directly. That was done as fresh commits, each with an `Assisted-by:`
+trailer and no sign-off; your sign-off begins with the first pull request
+you merge. The earlier history, written for the previous brief (private
+repository, hosted service, pricing), is neither published nor deleted. The
+repository uses SHA-256 object names; whether every tool in the pipeline
+supports that is checked in "Foundations".
+
+**A correction to the first push.** It briefly included two files that an
+independent review of these documents then advised against publishing: the
+draft proposal — AI-drafted notes for a comment you will write yourself,
+which, published beside that comment, could be read as AI speaking for you,
+something upstream's policy forbids [R-SIGSTORE-AI-POLICY] — and the
+outreach plan, since every push to a public repository is itself
+publication, which your brief reserves to you. Both were removed from
+`main` in a later commit and delivered to you as files. They remain visible
+in the repository's history unless you ask for it to be rewritten, which
+needs a forced push and is your decision.
 
 **What a public repository makes available** on GitHub's free plan: branch
 protection and rulesets with required checks [R-GH-BRANCHES],
@@ -326,10 +358,20 @@ report. Until you choose, the board is not updated as work lands.
 
 | When | Jobs |
 |---|---|
-| Every pull request | lint · typing (mypy, strict) · import contracts · tests with the coverage gate · licence gate and notices · licence-header check · sign-off check · lock check and vulnerability audit · CodeQL · dependency review · secret scanning · workflow lint · compatibility tests against upstream · conventional commits and red-before-green · wording check · build with bills of materials · documentation build · `ci-gate`, the single required check, which depends on all of them |
+| Every pull request | lint · typing (mypy, strict) · import contracts · tests with the coverage gate · licence gate and notices · licence-header check · sign-off check · lock check and vulnerability audit · CodeQL · dependency review · secret scanning · workflow lint · compatibility tests against upstream · conventional commits and red-before-green · wording check · build with bills of materials · documentation check (relative links and reference tags resolve; the site build is added once ADR 0013 has chosen a tool) · `ci-gate`, the single required check, which depends on all of them |
+| Every push to `main` | a job fails if the merge commit lacks your `Signed-off-by` (a check after the fact: it cannot stop the merge) |
 | Scheduled | nightly randomised property tests · monthly algorithm-status review · upstream-drift check, which re-fetches the bundle version 2 draft and the upstream library and reports any change |
 | On demand | opt-in live cloud-key tests · release, signed with the tool itself (ADR 0011) |
 | Dependency updates | Dependabot for `uv`, Actions and hooks |
+
+**The sign-off check** cannot simply demand `Signed-off-by` on every commit,
+because I never add one and your sign-off arrives only with the merge. It
+checks each commit of a pull request: a commit by a person must carry that
+person's `Signed-off-by`; a commit made in my session must carry
+`Assisted-by:` and no `Signed-off-by`, and is covered by your sign-off on
+the merge. ADR 0010 fixes the rule, including how the two kinds of commit
+are told apart and how Dependabot's commits, which no person writes, are
+treated.
 
 ## 10. Milestones and backlog
 
@@ -340,22 +382,26 @@ move at upstream's pace and do not hold up the others; each is prepared as a
 draft for you, and you write and post it yourself, disclose the assistance
 and add your own sign-off, with an issue before any pull request and every
 pull request under 1,000 lines. Outreach rows are drafts only: you review
-and publish all outreach personally.
+and publish all outreach personally. Because every push to a public
+repository is itself publication, each outreach item has its issue but the
+draft is handed to you as a file, not pushed or pasted into the issue; the
+documentation site is built in CI, but only you switch on GitHub Pages and
+merge or post a draft.
 
 | Milestone | Stream | Item |
 |---|---|---|
 | **Upstream review** | U | Upstream review report and draft proposal — done |
-| | U | You re-read at source the positions quoted from issue #595 and pull request #596 |
+| | U | You re-read at source the positions relayed from issue #595 and pull request #596, before you post anything upstream; the review as pushed carries them only as paraphrase marked "as relayed" |
 | | U | You rewrite the proposal in your own words and post it on issue #595 |
 | | U | You ask for a slot at the Model Signing meeting (every fourth Wednesday, 16:00 UTC; date to be checked on the OpenSSF calendar) |
 | **Foundations** | A | ADRs 0001–0004, glossary, references, algorithm status and limitations merged |
 | | A | ADR 0006 relationship to the upstream format (the pin, the gaps, the provisional file layout) — before the upstream library enters the lockfile |
-| | A | ADR 0009 coverage policy (your ruling on the two exclusions); ADR 0010 contribution policy — before `CONTRIBUTING.md` and the sign-off check |
+| | A | ADR 0009 coverage policy (your ruling on the two exclusions), before the coverage gate is configured; ADR 0010 contribution policy, before `CONTRIBUTING.md` and the sign-off check |
 | | B | Repository scaffold, packaging, typed empty package, `--version`, the rule-5 notice in `--help` |
 | | A | `LICENSE`, `NOTICE`, licence headers and their check; `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CITATION.cff` |
 | | B | CI: lint, typing, import contracts, tests with the coverage gate |
 | | A | CI: licence gate, generated `THIRD_PARTY_NOTICES.md`, software bill of materials; canary tests proving each gate fails when it should |
-| | A | CI: CodeQL, dependency review, secret scanning, vulnerability audit, workflow lint, wording check, sign-off check |
+| | A | CI: CodeQL, dependency review, secret scanning, vulnerability audit, workflow lint, wording check, sign-off check, documentation check |
 | | A | CI: conventional-commit check and red-before-green job; scheduled algorithm-status review and upstream-drift check |
 | | B | Dependabot; hooks; pull-request and issue templates; branch protection; labels, milestones and issues |
 | | B | Board script, and your choice of how the board is kept current |
@@ -378,7 +424,7 @@ and publish all outreach personally.
 | | A | Tamper-test matrix; compatibility tests against upstream |
 | | A | Component, domain-model and sequence diagrams |
 | | B | README five-minute quick start, executed in CI |
-| **Cloud keys** | B | Google Cloud KMS provider, in this project only and not proposed upstream, where an open pull request already covers key services. An ordinary ML-DSA-87 key and an ECDSA P-384 key suffice, because the signing input of bundle version 2 is short |
+| **Cloud keys** | B | Google Cloud KMS provider, in this project only and not proposed upstream, where an open pull request already covers key services. Cloud key services limit how much data they will sign in one call. What bundle version 2 hands to the ML-DSA signer is a short value of fixed length, not the whole list of files, so an ordinary ML-DSA-87 key is enough and no special key type is needed; the ECDSA P-384 key signs a digest as usual |
 | | B | `gcpkms://` key references; a key set across two cloud keys |
 | | B | A traditional signature made by a cloud key, written in today's format (upstream has no key-service signer; design recorded in ADR 0007) |
 | | B | Cloud KMS fake and live provider pass the provider contract suite; opt-in live tests with workload-identity federation in CI |
@@ -396,7 +442,8 @@ and publish all outreach personally.
 | | U | Issue on the specification, only if the maintainers welcome it: ML-DSA in the algorithm registry, the mapping onto bundle version 2, test vectors |
 | | U | Test vectors for the unlogged version-2 signature |
 | | U | Mapping note: how the key and certificate methods map onto bundle version 2, and what is missing |
-| | U | Verification policy for two signatures, raised inside upstream's existing discussion on several claims per model |
+| | U | Verification policy for two signatures, raised inside upstream's existing discussion on several signed claims per model |
+| | U | The SHA-256 cap (the root digest; the signing input of bundle version 2), raised as one point of the specification issue after your ruling in ADR 0005 — as a question, not a proposal to change upstream's formats |
 | | U | Measurements (signature sizes and timings on real models) and a migration note (re-signing existing models) |
 | | A | ADR 0013 documentation site — before the site draft |
 | | O | Documentation site on GitHub Pages — draft |
@@ -413,8 +460,11 @@ and publish all outreach personally.
   merge method (ADR 0010): a merge commit, so that the failing-test-then-fix
   history survives and the merge carries your sign-off.
 * Conventional commits. Commits written with AI assistance carry an
-  `Assisted-by:` trailer; I never add `Signed-off-by`. The evidence pack and
-  the board are updated as work lands, not at the end.
+  `Assisted-by:` trailer; I never add `Signed-off-by`. The evidence pack is
+  updated as work lands, not at the end. The board is updated as work lands
+  only once you have chosen how (section 9: a `project`-scoped token for a
+  small workflow, or re-running the script at each milestone report); until
+  then it is not.
 * I post nothing on other projects. If a hard rule cannot be met I stop and
   ask, as in sections 3 and 5.
 
@@ -423,11 +473,11 @@ and publish all outreach personally.
 | Risk | Handling |
 |---|---|
 | Upstream changes bundle version 2 (it changed on 2026-12-03, and a further change is open) | The codec sits behind a port and is pinned to a commit of the draft; the drift check reports changes; the path is labelled experimental, and signatures made under an older draft may have to be made again |
-| Upstream declines or ignores the proposal | Nothing here depends on acceptance: the project stands as an out-of-tree reference. The small fixes are still offered; no second issue is opened and the matter is not pressed |
-| Upstream ships its own ML-DSA support first and this work becomes redundant | That would meet the aim. Sigstore's Python client is reported to plan verification of unlogged-key bundles of version 2 [R-SIGSTORE-PY-1966]; when upstream code exists it replaces ours behind the same port, and the policy, tests and evidence remain |
+| Upstream declines or ignores the proposal | Nothing here depends on acceptance: the project stands as an out-of-tree reference. The small fixes are still offered; no second issue is opened on the library and the matter is not pressed |
+| Upstream ships its own ML-DSA support first and this work becomes redundant | That would meet the aim, which is to help the community and get this capability upstream. Sigstore's Python client is reported to plan verification of unlogged-key bundles of version 2 [R-SIGSTORE-PY-1966]; when upstream code exists it replaces ours behind the same port, and the policy, tests and evidence remain |
 | The two signature files are separable | The default policy requires both and `verify` names the missing one; a stock upstream verifier given only the traditional file still accepts it. Stated in the limitations and raised upstream |
 | The library pin | Upstream's last release is over a year old, and part of what we call is private there. Everything upstream is confined to one package, and compatibility tests gate every move of the pin. A pin to a commit also limits publishing — public package indexes do not normally accept a dependency on a Git commit — which ADR 0006 records |
-| Upstream's policy on AI assistance [R-SIGSTORE-AI-POLICY] | Anything bound upstream is in your own words, discloses the assistance, starts with an issue, stays under 1,000 lines per pull request and carries only your sign-off; this repository is not promoted there. The policy says a breach may mean immediate closure |
+| Upstream's policy on AI assistance [R-SIGSTORE-AI-POLICY] | Anything bound upstream is in your own words, discloses the assistance, starts with an issue, stays under 1,000 lines per pull request and carries only your sign-off; this repository is not promoted there, and the AI-drafted proposal notes stay out of the public repository until you have posted your own text (section 9). The policy says a breach may mean immediate closure |
 | The standing of an algorithm changes | Suites are data: the default can move by changing policy, not code; monthly review and named triggers ([algorithm status](assurance/algorithm-status.md)) |
 | No independent review of this project or of the algorithm status review, and no published audit found of the ML-DSA code in the cryptographic library | Said plainly in the notice and the limitations; no claim otherwise; a human review is requested in the Evidence pack milestone |
-| The session's container is temporary and the repository is not yet on GitHub | The documents are also delivered to you as files, and pushed as soon as the repository exists |
+| The repository uses SHA-256 object names, which some tools may not yet support | Checked for each tool when the pipeline is built in "Foundations"; reported to you if any cannot work |

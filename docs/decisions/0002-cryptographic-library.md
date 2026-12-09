@@ -80,12 +80,13 @@ lock the exact version, for the reasons in this table:
 | External μ and the streaming μ hasher — the composite experiment with a remote key only | 49.0.0; 50.0.0 |
 | The latest security fix in the changelog (CVE-2026-69247, in PKCS #7 decryption, which this project does not call) | 50.0.0 |
 | Wheels for Windows on Arm (none were published for versions 48 to 50) | 51.0.0 |
-| The only version exercised so far | 51.0.1 |
+| The version the design checks were run on | 51.0.1 |
 
 The default key method needs nothing later than 48. The higher declared
 floor is a choice: the library's maintainers give security support to
-their latest release only, and we have tested nothing older. Supporting an
-older version would mean testing it first.
+their latest release only, and, apart from a brief probe of ML-DSA signing
+and certificates on 50.0.1 during the upstream review, we have tested
+nothing older. Supporting an older version would mean testing it first.
 
 The library is reached only through the project's own ports. The adapter
 `weightstamp.crypto` (an anti-corruption layer) hides:

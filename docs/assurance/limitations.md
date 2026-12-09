@@ -61,6 +61,10 @@ P-384) and a post-quantum one (ML-DSA-87). See ADR 0003.
   confirmed by upstream.
 * **No published test vectors exist for the draft's signing input.** Until
   upstream has some, the only vectors are ones this project produces.
+* **The code for the post-quantum file is this project's own.** No upstream
+  library was found that yet reads or writes an unlogged bundle of version
+  2 or builds its signing input, so that code is ours, built from library
+  calls, with no second implementation to check it against.
 * **File names and layout are provisional.** Upstream has not settled how
   several signatures for one model are stored; ours will change to follow
   it (ADR 0006).
@@ -87,9 +91,11 @@ P-384) and a post-quantum one (ML-DSA-87). See ADR 0003.
 * **The composite experiment is code the project owns.** The RFC 10073
   combiner exists only in the experiment: off unless explicitly enabled,
   never the default, never proposed upstream. No maintained Python library
-  provides it, so its glue is ours. RFC 10073 is written for X.509, and a
-  composite signature is not strongly unforgeable: its bytes must never be
-  used as an identifier.
+  provides it, so its glue is ours. No upstream format can carry its
+  signature, so with the switch on it would be kept in a private file of
+  the project's own, a point that awaits the owner's approval (ADR 0003,
+  term 8). RFC 10073 is written for X.509, and a composite signature is not
+  strongly unforgeable: its bytes must never be used as an identifier.
 * **Python cannot reliably erase secrets from memory.** Local private keys
   may linger in process memory.
 * **Local key files are weakly protected.** The library's password
@@ -114,8 +120,9 @@ P-384) and a post-quantum one (ML-DSA-87). See ADR 0003.
   its own ML-DSA support, upstream's code replaces ours.
 * **The upstream review read discussions through a summarising tool.**
   Positions attributed to maintainers are "as relayed" until re-read at
-  source; the Model Signing meeting notes, chat channels and mailing lists
-  were not read (`docs/upstream/review-2026-12-09.md`).
+  source; the Model Signing project's meeting notes were read only up to
+  2026-11-18, and one further notes document, the chat channels and the
+  mailing lists were not read (`docs/upstream/review-2026-12-09.md`).
 
 ## Standards and platforms
 

@@ -43,19 +43,19 @@ upstream document differ, the upstream document governs.
 | **Algorithm** | A named digital-signature scheme with a fixed parameter set, e.g. `ML-DSA-87`, `ECDSA P-384`, `Ed25519`. | FIPS 204, FIPS 186-5, RFC 8032 |
 | **Algorithm identifier** | The stable string naming an algorithm in policies and trust stores, and in a signature file where its format records one. Code never branches on a literal algorithm name outside the Algorithm Policy context. | — |
 | **Post-quantum algorithm** | An algorithm believed to resist attack by a cryptographically relevant quantum computer (here: ML-DSA). | RFC 9794 |
-| **Traditional algorithm** | An algorithm whose security rests on problems a quantum computer could solve (here: ECDSA, Ed25519). We say *traditional*, not *classical*. | RFC 9794 |
+| **Traditional algorithm** | An algorithm whose security rests on problems a quantum computer could solve (here: ECDSA). We say *traditional*, not *classical*. | RFC 9794 |
 | **Component algorithm** | One of the algorithms a hybrid suite pairs. | RFC 9794 |
 | **Algorithm suite** | A named set of one or more component algorithms that must **all** sign and **all** verify. The unit that policy selects. Example: `mldsa87-ecdsa-p384`. | — |
 | **Hybrid suite** | A suite containing at least one post-quantum and at least one traditional component algorithm (a *PQ/T hybrid*). | RFC 9794 |
 | **Policy** | The rules that (a) choose the suite used for signing and (b) list the suites a verifier will accept, each with its sunset dates. Data, not code. | — |
 | **Suite registry** | The policy's list of named suites. A suite is *registered* when it has an entry; each entry carries a suite status and sunset dates. | — |
-| **Suite status** | `default`, `allowed`, `flagged` or `experimental`. A flagged suite stays selectable and verifiable but is in no default policy, and `inspect` warns — because the standing of one of its algorithms is uncertain, or because it has no post-quantum member. An `experimental` suite belongs to the composite experiment and is ignored unless that is explicitly enabled. | — |
+| **Suite status** | `default`, `allowed`, `flagged` or `experimental`. A flagged suite is never used for signing by this tool and is in no default policy; a verifier can accept it only under an explicit, non-default policy, and `verify` and `inspect` then warn — because the standing of one of its algorithms is uncertain, or because it has no post-quantum member. An `experimental` suite belongs to the composite experiment and is ignored unless that is explicitly enabled. The status `experimental` is narrower than the label *experimental* (section 7): the default suite's post-quantum signature file carries the label, but the suite's status is `default`. | — |
 | **Default policy** | The policy shipped with the tool: sign with the default hybrid suite; when verifying, require one traditional and one post-quantum signature, both valid, and accept only suites the policy lists. It never accepts a traditional signature alone. | — |
 | **Crypto-agility** | The ability to add, prefer, deprecate or remove an algorithm suite by changing policy and registering an adapter, without changing domain or application code. | NIST CSWP 39 Update 1 |
 | **Signing sunset** | The date after which a suite is no longer used for new signatures. | — |
 | **Verification sunset** | The date after which a suite is no longer accepted at all. "Sunset dates" means both. | — |
 | **Review-by date** | The date by which the shipped policy must be re-checked against the algorithm status review; after it the tool warns. | — |
-| **Algorithm status** | The dated record of an algorithm's standing: *no known break*; *uncertain* (no published attack, but a credible undisclosed or unreviewed concern); or *broken*. Only algorithms with no known break may be in the default suite; an uncertain algorithm may stay registered only in a flagged, non-default suite; a broken algorithm goes on the refuse list. | — |
+| **Algorithm status** | The dated record of an algorithm's standing: *no known break*; *uncertain* (no published attack, but a credible undisclosed or unreviewed concern); *weakened* (its claimed security has been materially lowered); or *broken*. Only algorithms with no known break may be in the default suite; an uncertain algorithm may stay registered only in a flagged, non-default suite; a weakened or broken algorithm is refused. | — |
 | **Refuse list** | Algorithms that are never accepted, whatever a signature file or configuration says (for example withdrawn candidates). | — |
 | **Downgrade** | Any attempt to make a verifier accept less than its policy requires: a weaker suite, or only one of the signatures a hybrid suite requires. Always a rejection. | — |
 
@@ -79,13 +79,13 @@ upstream document differ, the upstream document governs.
 
 | Term | Meaning | Source |
 |---|---|---|
-| **Signer** | The person or system on whose authority a model is signed. | — |
+| **Signer** | The person or system on whose authority a model is signed. The word also names the software component that produces a signature (`SuiteSigner`, upstream's signers, a remote signer); the party is meant unless a component is named. | — |
 | **Signing request** | Everything needed to sign: model root, policy, key references, optional provenance inputs. | — |
 | **Component signature** | One signature by one component algorithm and one key. In the default design it is an ordinary single signature in its own signature file, over the signing input upstream defines for that bundle version. | RFC 9794 |
 | **Hybrid signature** | The pair of independent signatures a hybrid suite requires: two signature files over the same model. Valid only if every one verifies; no subset has any standing. | RFC 9794 |
 | **Composite signature** *(experimental)* | The alternative to two separate signature files: a single signature value made by both component algorithms of a pairing, each signing a message that names the pairing. Exists only in the composite experiment; never the default. | RFC 10073 |
 | **Combiner** *(experimental)* | The small piece of code that builds and checks a composite signature from library calls. It contains no mathematics of its own and lives only in the composite experiment. | RFC 10073 |
-| **Composite experiment** | The optional mode that signs and verifies with a composite signature. Experimental, and in addition: in its own module, off unless explicitly enabled, in no default policy and never proposed upstream (ADR 0003). | — |
+| **Composite experiment** | The optional mode that signs and verifies with a composite signature. Experimental, and in addition: in its own module, off unless explicitly enabled, in no default policy and never proposed upstream (ADR 0003). No upstream format can carry a composite signature, so it is not a member of a signature set; the private file proposed for it awaits the owner's approval (ADR 0003, term 8). | — |
 | **Message representative (μ)** | The 64-byte value that FIPS 204 derives from public key, context string and message, and that ML-DSA actually signs. *External μ*: the caller computes μ and the key provider signs it. Not needed on the default path, whose signing input is already short. | FIPS 204 |
 | **Hedged signing** | ML-DSA signing that mixes fresh randomness into each signature. The only mode used. | FIPS 204 |
 | **Context string** | The optional byte string (at most 255 bytes) bound into an ML-DSA signature. On the default path its value is whatever upstream's format fixes; in a composite signature it carries the label naming the pairing. Never shortened to *context*, which here means a bounded context. | FIPS 204, RFC 10073 |
@@ -95,7 +95,7 @@ upstream document differ, the upstream document governs.
 
 | Term | Meaning | Source |
 |---|---|---|
-| **Verifier** | The relying party checking a model before using it. | — |
+| **Verifier** | The relying party checking a model before using it. The word also names the software component that checks a signature (`SuiteVerifier`, a stock upstream verifier, the independent verifier used in tests); the party is meant unless a component is named. | — |
 | **Verification policy** | What the verifier demands: accepted suites — and so which members of a signature set must be present — trust anchors, and whether unlisted files are tolerated. Chosen by the verifier, never by a signature file. | — |
 | **Verification result** | The outcome of verification: a verdict plus the findings that justify it. | — |
 | **Verdict** | `verified` or `rejected`. There is no partial success. | — |
@@ -117,7 +117,7 @@ Failure reasons — the closed vocabulary:
 | *signature missing* | A member of the signature set that the policy's suite requires is absent. |
 | *suite not permitted* | The signature set was made under a suite, or with an algorithm, that the policy does not accept — including one past its verification sunset or on the refuse list. |
 | *key not trusted* | The key or certificate a signature file identifies is not, and does not lead to, a trust anchor. |
-| *bundle malformed* | A signature file cannot be parsed or has the wrong shape: an envelope with more than one signature (or none), an algorithm in the wrong bundle version, a key or signature of the wrong length, an unsafe artefact path. |
+| *bundle malformed* | A signature file cannot be parsed or has the wrong shape: an envelope with more than one signature (or none), an algorithm in the wrong bundle version, a key or signature whose length fits no algorithm known to the tool, an unsafe artefact path. |
 
 ## 6. Provenance context
 
@@ -128,7 +128,7 @@ Failure reasons — the closed vocabulary:
 | **Producer** | The party or system that created the model (trained, fine-tuned or converted it). | SLSA |
 | **Material** | An input the model was derived from: base model, training-data manifest, training code revision. Recorded by name and digest. | SLSA (*resolved dependencies*) |
 | **Training-data manifest** | An artefact listing the datasets used in training, each by identifier and digest. It is signed like any other artefact; we do not sign the datasets themselves. | — |
-| **Claim** | A provenance field asserted by the signer. A valid signature shows the signer *made* the claim, not that the claim is *true*. | — |
+| **Claim** | A provenance field asserted by the signer. A valid signature shows the signer *made* the claim, not that the claim is *true*. Upstream's multi-claim proposal uses the word differently, for one signed bundle about a model; that sense is always written *signed claim*. | — |
 | **Signing time** | The time the signer says the signature was made. An unauthenticated claim unless a trusted timestamp is present. | — |
 
 ## 7. Assurance vocabulary
@@ -137,7 +137,7 @@ Failure reasons — the closed vocabulary:
 |---|---|
 | **Designed to align with** | The only phrase we use for our relationship to a standard. We never say *certified*, *validated*, *audited* or *compliant*. |
 | **Compatible with** | The only phrase we use for our relationship to another project or product. It reports what a compatibility test shows and never implies endorsement. |
-| **Experimental** | Liable to change or be withdrawn without notice, labelled as such wherever it appears, and not to be relied on. Applies to the post-quantum signature file, because it follows upstream's unstable draft of bundle version 2, and to the composite experiment. |
+| **Experimental** | Liable to change or be withdrawn without notice, and labelled as such wherever it appears; nothing should depend on its format staying as it is. Applies to the post-quantum signature file, because it follows upstream's unstable draft of bundle version 2, and to the composite experiment. |
 | **Known-answer test (KAT)** | A test that feeds an official published input to a library and compares against the published output. |
 | **Tamper test** | A test that alters one thing after signing and asserts that verification is rejected for the right failure reason. |
 | **Compatibility test** | A test of this project against upstream: upstream's own test cases and the specification's test suite run against our adapter; our traditional signature file verified by the stock upstream tool; models signed by upstream verified by ours. |

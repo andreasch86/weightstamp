@@ -95,8 +95,10 @@ signing [R-CVE-2026-41990] and wolfSSL ECDSA certificate verification
 ## What follows for the design
 
 1. **ML-DSA carries the security argument.** The traditional signature is
-   defence in depth against a flaw in ML-DSA or its implementation; it is
-   never sufficient alone and no default policy accepts it alone.
+   defence in depth against a flaw in ML-DSA or its implementation. It is
+   not meant to stand alone: no default policy accepts it alone, although
+   an explicit non-default policy and any stock upstream verifier do
+   (ADR 0003).
 2. **A verifier that requires both signatures is designed to be at least as
    hard to deceive as one that requires the ML-DSA signature alone**,
    provided both implementations are correct and the hash function that

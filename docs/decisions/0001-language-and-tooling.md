@@ -148,14 +148,26 @@ On every pull request: `lint` · `typecheck` · `architecture` (import-linter)
 upstream's own test cases and the specification's test suite against our
 adapter [R-OMS-CONFORMANCE], and signature files exchanged with the stock
 upstream tool) · `licences` and `notices` (ADR 0004) · `licence-headers` ·
-`sign-off` (the rule is fixed in ADR 0010) · `audit` (lock check,
+`sign-off` (a commit by a person must carry that person's `Signed-off-by`;
+a commit made in the assistant's session must carry `Assisted-by:` and no
+`Signed-off-by`, and is covered by the owner's sign-off on the merge; ADR
+0010 fixes the rule, including how the two kinds of commit are told apart
+and how Dependabot's commits are treated) · `audit` (lock check,
 pip-audit) · `codeql` · `dependency-review` · `secrets` (gitleaks) ·
 `workflows` (zizmor) · `commits` (conventional commits; fails if a `feat:`
 or `fix:` commit is not preceded by a failing `test:` commit) · `wording`
-(fails on "certified", "compliant", "validated", "audited" or
-"quantum-proof" outside an allow-listed disclaimer) · `build` (wheel, source
-distribution, bills of materials) · `docs` (documentation builds) ·
-`ci-gate` (depends on every job above; the single required check).
+(fails on "certified", "certification", "compliant", "compliance",
+"validated", "validation", "audited", "audit" or "quantum-proof" outside an
+allow-list that holds the rule-5 notice, the Apache header, the disclaimers
+and technical uses such as "schema validation" and "vulnerability audit") ·
+`build` (wheel, source distribution, bills of materials) · `docs` (until ADR
+0013 chooses a site tool: relative links and reference tags resolve;
+afterwards the site builds as well) · `ci-gate` (depends on every job above;
+the single required check).
+
+On every push to `main`: `merge-sign-off` (fails if the merge commit lacks
+the owner's `Signed-off-by`; a check after the fact, which cannot stop the
+merge).
 
 Scheduled or on demand: `property-nightly` (randomised Hypothesis run) ·
 `algorithm-status` (monthly; opens a review issue) · `upstream-drift`
@@ -192,8 +204,10 @@ status review is more than 31 days old).
 * A canary test proves each gate bites: a wrong import (including
   `model_signing` outside `weightstamp.upstream`), an untyped function, an
   uncovered branch, a disallowed licence, a missing licence header, a
-  missing sign-off, a forbidden word and a non-conventional commit message
-  each fail their job in a test fixture.
+  commit that breaks the sign-off rule (a person's commit without
+  `Signed-off-by`, or an assistant's commit that carries one), a merge
+  commit without the owner's sign-off, a forbidden word and a
+  non-conventional commit message each fail their job in a test fixture.
 * `uv lock --check` passes in CI; the lockfile is the only source of versions.
 * The first pull request lists the repository settings that only the owner
   can apply, the ruleset and push protection among them.

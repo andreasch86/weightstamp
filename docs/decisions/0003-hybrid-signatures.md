@@ -33,7 +33,7 @@ discussion read through a summarising tool):
 | Sigstore considered hybrid ("sign twice") bundles and declined them, citing complexity and fallback attacks. It registers no hybrid or composite algorithm and keeps traditional and post-quantum algorithms apart in its clients and infrastructure. | [R-SIGSTORE-PQC], [R-SIGSTORE-REG], [R-SIGSTORE-PQC-BLOG] |
 | Post-quantum signatures belong in bundle version 2, a draft still marked unstable. Sigstore's Go client refuses ML-DSA keys in today's bundle version. | [R-SIGSTORE-BUNDLE-V2]; review, section 4 |
 | The transition is left to applications, which may for a time accept both kinds of signature. As relayed, the plan for Cosign suggests signing twice where both are wanted, one bundle per operation. | [R-SIGSTORE-PQC], [R-COSIGN-5269] |
-| Upstream's open proposal for several signed claims per model would accept the first claim that verifies; no policy requiring all of them has been specified. | review, section 3, item 4 |
+| Upstream's open proposal for several signed claims per model would accept the first signed claim that verifies; no policy requiring all of them was found. | review, section 3, item 4 |
 | The library's key method takes ECDSA P-256, P-384 and P-521 keys only — not Ed25519. | review, section 1; [R-OMS-REGISTRY] |
 | RFC 10073, *Composite ML-DSA* (November 2026), defines one combined signature value. No maintained library usable from Python ships it as a single call: not `cryptography` 51.0.1; Bouncy Castle does in Java, and Tink in C++, Go and Java only. | [R-RFC10073], [R-PYCA], [R-BOUNCYCASTLE], [R-TINK] |
 
@@ -110,6 +110,14 @@ verifies with Ed25519 keys.
 5. Checked against the test vectors in the RFC's Appendix E.
 6. Never proposed upstream, and excluded from anything offered there.
 7. Deleted or replaced once a maintained library ships the scheme.
+8. *Proposed; not covered by the ruling.* Its container is not an upstream
+   format. No upstream bundle can carry a composite signature (option B
+   below), so with the switch on the experiment writes a private file of
+   its own, named and typed as experimental, which no upstream tool reads.
+   The file is never described as a format, never read with the switch off
+   and never offered upstream; its layout is recorded in ADR 0006. This
+   touches hard rule 2, so it is put to the owner in the plan (section 5),
+   with the alternative that the experiment writes no file at all.
 
 ### Rules of this record
 
@@ -118,12 +126,12 @@ verifies with Ed25519 keys.
 | 1 | Policy decides, not the file | The suite, the members it requires and the trusted key sets come from the verifier's policy and trust store. Nothing in a signature file, and no file's absence, lowers the requirement. |
 | 2 | Every signature present is verified | Each member of the signature set is checked in full — shape, signature, then its manifest against the model on disk — and one failure rejects the model. The default policy also requires one traditional and one post-quantum signature, both valid. There is no "at least one" mode. |
 | 3 | No default policy accepts a traditional signature alone | Reading a model signed with stock upstream tools takes an explicit, non-default policy, and `verify` and `inspect` then say that no post-quantum signature was required. |
-| 4 | Fixed shapes | One signature per file; each algorithm only in its own bundle version (ECDSA in today's, ML-DSA in version 2); keys and signatures of the expected lengths. Anything else is rejected before any cryptography runs. |
+| 4 | Fixed shapes | One signature per file; each algorithm only in its own bundle version (ECDSA in today's, ML-DSA in version 2); keys and signatures of a length that some algorithm known to the tool produces. Anything else is rejected before any cryptography runs. |
 | 5 | Dedicated keys per suite | The key pairs of a key set are generated, trusted and retired as one unit and serve one suite; a key from a hybrid key set is never accepted on its own ([R-BSI-TR02102] §5.3.4). |
 | 6 | Pure, hedged ML-DSA only | Never the pre-hash variant [R-FIPS204]. The signing input is upstream's, never ours. |
 | 7 | Nonces are never ours | The fresh secret value ECDSA needs for each signature comes from the library — by the deterministic method of [R-RFC6979] where this project's adapter makes the call, drawn by the library where upstream's signer makes it — or from the key service. |
 | 8 | Verify before release | A signer checks every signature against its pinned public key and writes the set only when all have verified; it never leaves half a set behind. |
-| 9 | Named suites | Each suite is a registry entry with a status and sunset dates (ADR 0008). Only algorithms with no known break in the dated status review may be in the default suite; a broken one goes on the refuse list. |
+| 9 | Named suites | Each suite is a registry entry with a status and sunset dates (ADR 0008). Only algorithms with no known break in the dated status review may be in the default suite; a weakened or broken one is refused. |
 
 ### How each tamper case is rejected
 
@@ -136,7 +144,7 @@ vocabulary of the [glossary](../glossary.md).
 | Signature swapped: a value made over other content or with another key | the signature check under the trust anchor | *signature invalid* |
 | Signature file swapped for one from another model | its signature verifies; its manifest does not match this model | *artefact changed* (or *missing*, *unexpected*) |
 | One of the two files removed (the missing half) | the suite requires a member that is absent | *signature missing* |
-| Signature made under a weaker suite: a smaller parameter set, or a traditional signature by a key trusted only for a flagged suite | the suite is not one the policy accepts | *suite not permitted* |
+| Signature made under a weaker suite: a smaller parameter set, or a traditional signature by a key trusted only for a flagged suite | the suite is not one the policy accepts (bundle version 2 names no algorithm, so a smaller parameter set is recognised by the length of its signature) | *suite not permitted* |
 | Envelope carrying more than one signature | the shape check | *bundle malformed* |
 | ML-DSA signature presented in today's bundle version | the shape check: wrong bundle version for the algorithm | *bundle malformed* |
 | Signature by a key that is not a trust anchor | the trust store | *key not trusted* |
@@ -148,8 +156,12 @@ surfaces as *signature invalid*.
 ### Consequences
 
 * Good: no combiner on the default path. Each signature is an ordinary
-  library signature, so hard rule 1 is met as written; the project owns
-  only routing and the all-must-verify policy.
+  library signature, so hard rule 1 is met as written. The project owns the
+  routing, the all-must-verify policy and the code that reads and writes
+  the post-quantum file, including bundle version 2's signing input: a
+  prefix and a double SHA-256 built from library calls, which no Sigstore
+  client was found to implement yet and for which no published vectors
+  exist.
 * Good: no new format. The traditional file is upstream's own, so stock
   upstream tools should verify a weightstamp-signed model today; a
   compatibility test will show it.
@@ -192,7 +204,7 @@ policy nor a file layout for a model that carries a traditional and a
 post-quantum signature, and its multi-claim proposal would accept whichever
 verifies first. Under hard rule 2 the gap is documented here and in ADR
 0006 and raised as question 4 of the
-[draft proposal](../upstream/proposal-draft.md), which the owner rewrites
+draft proposal (delivered to the owner as a file; not published), which the owner rewrites
 and posts personally. No hybrid or composite inside a bundle is proposed.
 
 ### Confirmation
@@ -227,7 +239,8 @@ and posts personally. No hybrid or composite inside a bundle is proposed.
 
 ## More information
 
-* For ADR 0006: file names and layout; the ML-DSA context string and the
+* For ADR 0006: file names and layout, including the experiment's private
+  file if the owner approves term 8; the ML-DSA context string and the
   parameter sets permitted in bundle version 2; the certificate layout, for
   which the draft requires timestamps.
 * Planned next: a hash-based second post-quantum family (SLH-DSA) once the
