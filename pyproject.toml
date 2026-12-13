@@ -77,11 +77,18 @@ dev = [
 ]
 
 [tool.uv]
-# Only this uv series may read or write uv.lock; CI pins the same version.
+# Only this uv series may read or write uv.lock; CI pins the same version,
+# and the checksum of its archive. Any other uv, the one Dependabot brings
+# included, refuses to work here.
 required-version = ">=0.13.15,<0.14"
 default-groups = ["dev"]
 # Seven-day cooldown for new releases, mirroring Dependabot's (ADR 0001).
 # The lockfile records the span, not a date, so it does not go stale.
+# Unlike Dependabot's, this cooldown makes no exception for a security fix.
+# To lock a fix that is younger than seven days, add, for that package and
+# until the release is seven days old,
+#   exclude-newer-package = { some-package = "<a time just after it>" }
+# as CONTRIBUTING.md describes ("New releases, and security fixes").
 exclude-newer = "7 days"
 
 # --- Ruff ------------------------------------------------------------------
