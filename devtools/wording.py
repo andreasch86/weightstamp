@@ -19,7 +19,9 @@ claims an outside assessment, or an absolute property, that this project
 does not have. Matching ignores case and takes whole words only: a word
 run together with other letters or digits is not a use. An underscore is
 not a letter here, so ``_word_``, which Markdown shows as emphasis, and an
-identifier such as ``is_word`` are both uses.
+identifier such as ``is_word`` are both uses. The words written with a
+hyphen are matched however their halves are joined: by any hyphen or dash,
+by white space, a line break included, or by nothing.
 
 A use is excused only if ``wording-allow.toml`` lists it: the path (or a
 glob pattern over paths) and the exact sentence or line fragment around the
@@ -77,9 +79,17 @@ ALLOW_FILE: Final = "wording-allow.toml"
 # A letter or a digit in any script, but not the underscore.
 _LETTER: Final = r"[^\W_]"
 
+# What may stand where a forbidden word has its hyphen: white space, the
+# hyphen-minus, a soft hyphen, the hyphens and dashes U+2010 to U+2015, the
+# minus sign, in any number, or nothing at all.
+_JOINT: Final = r"[\s\-\u00ad\u2010-\u2015\u2212]*"
+
 _FORBIDDEN: Final = re.compile(
     rf"(?<!{_LETTER})(?:"
-    + "|".join(re.escape(word) for word in FORBIDDEN_WORDS)
+    + "|".join(
+        _JOINT.join(re.escape(half) for half in word.split("-"))
+        for word in FORBIDDEN_WORDS
+    )
     + rf")(?!{_LETTER})",
     re.IGNORECASE,
 )
@@ -247,8 +257,9 @@ def check(root: pathlib.Path, allow_file: pathlib.Path) -> list[str]:
             used.update(covering)
             if not covering:
                 line = text.count("\n", 0, use.start()) + 1
+                written = " ".join(use.group().split())
                 problems.append(
-                    f'{path}:{line}: "{use.group()}" is a claim this '
+                    f'{path}:{line}: "{written}" is a claim this '
                     "project does not make; reword it, or, if it is a "
                     f"disclaimer, list its sentence in {ALLOW_FILE}"
                 )
