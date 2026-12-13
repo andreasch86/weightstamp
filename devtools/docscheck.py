@@ -18,16 +18,31 @@ Over every tracked Markdown file at the repository root (``README.md`` and
 the community files) and below ``docs/``:
 
 * every relative link points at a tracked file or at a directory that holds
-  one - inline links, images and reference definitions; external links and
-  links within the same page are not followed, and the part after ``#`` is
-  not checked;
-* every reference tag written ``[R-...]`` is defined in the first column of
-  a table in ``docs/references.md``;
+  one - inline links, images, reference definitions and the ``href`` and
+  ``src`` attributes of HTML elements; external links and links within the
+  same page are not followed, and the part after ``#`` is not checked;
+* every reference-style link, ``[text][label]`` or ``[label][]``, has a
+  definition of its label in the same file;
+* every reference tag - a word starting ``R-`` inside square brackets,
+  alone as in ``[R-...]`` or in company as in ``[R-..., R-... p. 3]`` - is
+  defined in the first column of a table in ``docs/references.md``;
 * every table - a run of lines starting with ``|`` - has a delimiter row and
   the same number of cells in every row;
 * every code fence is closed.
 
 Text inside code fences and code spans is not read for links or tags.
+
+This is a check of the forms the project's documents use, not a Markdown
+parser. What it does not see:
+
+* a table written without a leading ``|`` is not recognised as a table;
+* a code fence inside a block quote is not recognised as a fence, so its
+  content is read as prose and a missing closing fence is not reported;
+* a shortcut reference, ``[label]`` on its own, is not checked against the
+  definitions: it cannot be told from ordinary square brackets;
+* an indented code block and an HTML comment are read as prose, so a link
+  or a tag inside one is checked although no reader would see it. That
+  errs on the side of failing.
 
 Run as ``python -m devtools.docscheck`` from the repository root.
 """
@@ -49,8 +64,17 @@ REFERENCES: Final = "docs/references.md"
 _FENCE: Final = re.compile(r"\s*(`{3,}|~{3,})(.*)")
 _CODE_SPAN: Final = re.compile(r"(`+).+?\1")
 _INLINE_LINK: Final = re.compile(r"\]\(")
-_DEFINITION: Final = re.compile(r"\s{0,3}\[[^\]^][^\]]*\]:\s*(\S+)")
-_TAG: Final = re.compile(r"\[(R-[^\]\s]+)\]")
+_DEFINITION: Final = re.compile(
+    r"\s{0,3}\[(?P<label>[^\]^][^\]]*)\]:\s*(?P<target>\S+)"
+)
+_REFERENCE: Final = re.compile(r"\[([^\[\]]+)\]\[([^\[\]]*)\]")
+_ELEMENT: Final = re.compile(r"<[A-Za-z][^<>]*>")
+_ATTRIBUTE: Final = re.compile(
+    r"""\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))""",
+    re.IGNORECASE,
+)
+_BRACKETS: Final = re.compile(r"\[([^\[\]]*)\]")
+_TAG_BREAK: Final = re.compile(r"[\s,;]+")
 _TAG_DEFINITION: Final = re.compile(r"\|\s*(R-[A-Z0-9][A-Z0-9-]*)[\s|]")
 _SCHEME: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 _CELL_BREAK: Final = re.compile(r"(?<!\\)\|")
@@ -103,7 +127,25 @@ def _targets(line: str) -> Iterator[str]:
             yield line[found.end() : end - 1]
     definition = _DEFINITION.match(line)
     if definition is not None:
-        yield definition.group(1)
+        yield definition.group("target")
+    for element in _ELEMENT.findall(line):
+        for found in _ATTRIBUTE.finditer(element):
+            # In angle brackets, as Markdown writes a target with spaces.
+            yield f"<{found.group(1) or found.group(2) or found.group(3)}>"
+
+
+def _label(text: str) -> str:
+    # A link label as Markdown compares it: case and spacing do not matter.
+    return " ".join(text.split()).casefold()
+
+
+def _tags(line: str) -> Iterator[str]:
+    # The reference tags on one line of prose: every word that starts `R-`
+    # inside a pair of square brackets.
+    for group in _BRACKETS.findall(line):
+        for word in _TAG_BREAK.split(group):
+            if word.startswith("R-") and word != "R-":
+                yield word
 
 
 def _link_problem(source: str, target: str, tracked: set[str]) -> str | None:
@@ -193,7 +235,15 @@ def check_file(
     """
     problems: list[tuple[int, str]] = []
     table: list[tuple[int, str]] = []
-    for number, line in _prose_lines(text.splitlines()):
+    prose_lines = list(_prose_lines(text.splitlines()))
+    labels = {
+        _label(definition.group("label"))
+        for definition in (
+            _DEFINITION.match(line or "") for _, line in prose_lines
+        )
+        if definition is not None
+    }
+    for number, line in prose_lines:
         if line is None:
             problems.append((number, "code fence is never closed"))
             continue
@@ -207,7 +257,16 @@ def check_file(
             problem = _link_problem(source, target, tracked)
             if problem is not None:
                 problems.append((number, problem))
-        for tag in _TAG.findall(prose):
+        for shown, label in _REFERENCE.findall(prose):
+            if _label(label or shown) not in labels:
+                problems.append(
+                    (
+                        number,
+                        f"link label [{label or shown}] is not defined in "
+                        "this file",
+                    )
+                )
+        for tag in _tags(prose):
             if tag not in tags:
                 problems.append(
                     (number, f"reference tag [{tag}] is not in {REFERENCES}")
