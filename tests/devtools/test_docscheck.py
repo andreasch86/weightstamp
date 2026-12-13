@@ -168,12 +168,52 @@ def test_a_link_out_of_the_repository_fails(target: str) -> None:
         pytest.param(
             '<a href="gone file.md">gone</a>', "gone file.md", id="with a space"
         ),
+        pytest.param(
+            '<a title="a > b" href="gone.md">gone</a>',
+            "gone.md",
+            id="after a quoted angle bracket",
+        ),
+        pytest.param(
+            '<a href="x>y.md">x</a>', "x>y.md", id="angle bracket in the value"
+        ),
+        pytest.param(
+            "<a href='#top' title=\"it's\" src=gone.md>",
+            "gone.md",
+            id="after quotes of both kinds",
+        ),
     ],
 )
 def test_a_broken_link_written_as_html_fails(element: str, target: str) -> None:
-    """The ``href`` and ``src`` of an HTML element are links like any other."""
+    """The ``href`` and ``src`` of an HTML element are links like any other.
+
+    An angle bracket inside a quoted value does not end the element.
+    """
     assert problems(f"First line.\n{element}\n") == [
         (2, f"link to {target!r} does not resolve to a tracked file")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        pytest.param('<img alt="x"\n  src="gone.md">\n', 2, id="value below"),
+        pytest.param("<a\nhref=gone.md>x</a>\n", 2, id="name above"),
+        pytest.param(
+            'Text <img alt="a\nb"\nsrc="gone.md">\n', 3, id="value wrapped"
+        ),
+        pytest.param(
+            'Intro.\n<img\n  alt="x" src="gone.md"\n/>\n',
+            3,
+            id="element over three lines",
+        ),
+    ],
+)
+def test_an_html_element_may_be_wrapped_over_lines(
+    text: str, line: int
+) -> None:
+    """The lines of a paragraph are read as one; the value's line is named."""
+    assert problems(text) == [
+        (line, "link to 'gone.md' does not resolve to a tracked file")
     ]
 
 
@@ -186,10 +226,39 @@ def test_a_broken_link_written_as_html_fails(element: str, target: str) -> None:
         pytest.param('<a href="#section">here</a>', id="same page"),
         pytest.param("`<a href='nowhere.md'>`", id="code span"),
         pytest.param("The attribute href = is written so.", id="no value"),
+        pytest.param('<a href="">top</a>', id="empty, double quotes"),
+        pytest.param("<img src=''>", id="empty, single quotes"),
+        pytest.param("<a href>x</a>", id="attribute without a value"),
+        pytest.param(
+            '<a title="x href=nowhere.md" href="#top">', id="inside a value"
+        ),
+        pytest.param(
+            "<img alt='src=\"nowhere.md\"' src=plan.md>",
+            id="inside a value, other quotes",
+        ),
+        pytest.param(
+            '<img data-src="nowhere.md" src="plan.md">', id="name ends in src"
+        ),
+        pytest.param(
+            '<a "href=nowhere.md" href="#top">', id="a quoted value on its own"
+        ),
+        pytest.param(
+            "See <https://example.org/view?src=nowhere.md>.", id="autolink"
+        ),
+        pytest.param(
+            "<mailto:a@example.org?href=nowhere.md>", id="autolink, mailto"
+        ),
+        pytest.param("Write <a@example.org> to us.", id="e-mail autolink"),
+        pytest.param("if a <b and c > d", id="comparison, not an element"),
     ],
 )
 def test_links_written_as_html_that_resolve_pass(element: str) -> None:
-    """The same rules as for a Markdown link decide."""
+    """The same rules as for a Markdown link decide.
+
+    An empty ``href`` or ``src`` is a link within the same page. Only the
+    attributes themselves are read, not text inside a quoted value, and an
+    autolink such as ``<https://...>`` is not an element.
+    """
     assert problems(f"{element}\n") == []
 
 
@@ -207,6 +276,24 @@ def test_a_reference_link_without_a_definition_fails(
     """A label that no line of the file defines leads nowhere."""
     assert problems(f"[other]: plan.md\n\nSee {link}.\n") == [
         (3, f"link label [{label}] is not defined in this file")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "line", "label"),
+    [
+        pytest.param("See [the\nplan][nope].\n", 1, "nope", id="full"),
+        pytest.param(
+            "Intro\nand [the\nplan][].\n", 2, "the plan", id="collapsed"
+        ),
+    ],
+)
+def test_a_wrapped_reference_link_is_checked(
+    text: str, line: int, label: str
+) -> None:
+    """Link text wrapped over two lines is still one link."""
+    assert problems(text) == [
+        (line, f"link label [{label}] is not defined in this file")
     ]
 
 
@@ -256,6 +343,11 @@ def test_an_undefined_reference_tag_fails() -> None:
         pytest.param("[see R-NOPE]", id="tag after a word"),
         pytest.param("[ R-NOPE ]", id="tag with spaces around it"),
         pytest.param("[the R-NOPE entry](plan.md)", id="tag in a link text"),
+        pytest.param("[R-NOPE: section 3.2]", id="tag and a colon"),
+        pytest.param("[R-NOPE.]", id="tag and a full stop"),
+        pytest.param("[(R-NOPE)]", id="tag in parentheses"),
+        pytest.param("[R-NOPE\u00a73]", id="tag run into a section sign"),
+        pytest.param("[R-ONE,R-NOPE's]", id="tag and an apostrophe"),
     ],
 )
 def test_a_tag_is_checked_wherever_it_stands_in_square_brackets(
@@ -268,8 +360,62 @@ def test_a_tag_is_checked_wherever_it_stands_in_square_brackets(
 
 
 def test_defined_tags_pass_in_company() -> None:
-    """Several tags, or a tag with a section, in one pair of brackets."""
+    """Several tags, or a tag with a section, in one pair of brackets.
+
+    A tag ends where its name ends: punctuation after it is not part of it.
+    """
     assert problems("[R-ONE, R-TWO-2] and [R-ONE \u00a73; p. 2].\n") == []
+    assert problems("[R-ONE: p. 2], [R-TWO-2.] and [(R-ONE)].\n") == []
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        pytest.param("Both say so [R-ONE,\nR-NOPE p. 3].\n", 2, id="two lines"),
+        pytest.param(
+            "Intro.\n\nSee [R-ONE,\n  R-TWO-2,\n  R-NOPE].\n",
+            5,
+            id="three lines",
+        ),
+        pytest.param("A [see\nR-NOPE] list.\n", 2, id="tag below the bracket"),
+    ],
+)
+def test_a_tag_group_may_be_wrapped_over_lines(text: str, line: int) -> None:
+    """The lines of a paragraph are read as one; the tag's line is named."""
+    assert problems(text) == [
+        (line, "reference tag [R-NOPE] is not in docs/references.md")
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("A [x\n\nR-NOPE] b.\n", id="a blank line"),
+        pytest.param("A [x\n   \nR-NOPE] b.\n", id="a line of spaces"),
+        pytest.param("A [x\n```\ncode\n```\nR-NOPE] b.\n", id="a code fence"),
+        pytest.param(
+            "A [x\n| A | B |\n|---|---|\n| R-NOPE] | y |\n",
+            id="text, then a table",
+        ),
+        pytest.param(
+            "| A | B |\n|---|---|\n| [x | y |\nR-NOPE] b.\n",
+            id="a table, then text",
+        ),
+        pytest.param(
+            "| A | B |\n|---|---|\n| [x | y |\n| R-NOPE] | z |\n",
+            id="one row, then the next",
+        ),
+        pytest.param(
+            "A `[R-NOPE` b\nand `R-NOPE]` c.\n", id="code spans on each line"
+        ),
+        pytest.param('A <img alt="x"\n\nsrc="nowhere.md">\n', id="an element"),
+    ],
+)
+def test_a_paragraph_ends_at_a_blank_line_a_fence_or_a_table_row(
+    text: str,
+) -> None:
+    """Square brackets or an element do not run on past a paragraph."""
+    assert problems(text) == []
 
 
 def test_tags_and_links_inside_tables_are_checked() -> None:
@@ -290,6 +436,7 @@ def test_tags_in_code_are_not_checked() -> None:
 def test_other_square_brackets_are_not_tags() -> None:
     """Only ``[R-`` followed by a name is a reference tag."""
     assert problems("[x] [R] [R-] [R- x] [RFC-1] [ R-ONE ]\n") == []
+    assert problems("[XR-1] [a-R-NOPE] [https://example.org/R-NOPE]\n") == []
 
 
 def test_the_defined_tags_are_the_first_column_of_the_tables() -> None:
