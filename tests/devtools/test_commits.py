@@ -835,6 +835,55 @@ def test_replay_fails_when_the_code_does_not_make_the_test_pass(
     )
 
 
+def test_replay_fails_when_the_code_commit_rewrites_the_test(
+    repo: GitRepo, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The code must pass the test as it was committed, not a new one.
+
+    A code commit that changes a test file of its test commit shows no
+    evidence, and nothing is run for it.
+    """
+    base = start(repo)
+    test = by_person(
+        repo,
+        "test: the feature",
+        {
+            "tests/test_feature.py": FEATURE_TEST.replace("feature", "other"),
+            "tests/test_kept.py": "\n",
+        },
+    )
+    feat = by_person(
+        repo,
+        "feat: the feature",
+        {"src/feature.py": "x = 1\n", "tests/test_feature.py": "\n"},
+    )
+    assert commits.main(replay_arguments(repo, base)) == 1
+    captured = capfd.readouterr()
+    assert captured.out.splitlines()[0] == (
+        f'NOT red then green: {short(feat)} "feat: the feature": this commit '
+        "changes tests/test_feature.py, which the test commit "
+        f'{short(test)} "test: the feature" added or changed: the code must '
+        "pass the tests as they were committed"
+    )
+    assert captured.err == ""
+
+
+def test_replay_fails_when_the_code_commit_removes_the_test(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Deleting the test is changing it."""
+    base = start(repo)
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    (repo.root / "tests" / "test_feature.py").unlink()
+    by_person(repo, "fix: the feature", {"src/feature.py": "x = 1\n"})
+    assert commits.main(replay_arguments(repo, base)) == 1
+    assert "this commit changes tests/test_feature.py, which the test" in (
+        capsys.readouterr().out
+    )
+
+
 def test_replay_fails_for_code_without_a_test_commit(
     repo: GitRepo, capsys: pytest.CaptureFixture[str]
 ) -> None:
