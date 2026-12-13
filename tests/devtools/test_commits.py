@@ -46,19 +46,28 @@ def make(
     subject: str = "docs: describe",
     *,
     author: str = PERSON,
+    body: Sequence[str] = (),
     trailers: Sequence[str] = (),
     changes: Sequence[tuple[str, str]] = (),
     revision: str = "0123456789abcdef0123456789abcdef",
     parents: Sequence[str] = (),
 ) -> commits.Commit:
-    """A commit built by hand, for rules that need no repository."""
+    """A commit built by hand, for rules that need no repository.
+
+    Its message is the subject, the paragraphs of ``body`` and the trailer
+    block, each after an empty line.
+    """
     name, _, email = author.partition(" <")
+    paragraphs = [subject, *body]
+    if trailers:
+        paragraphs.append("\n".join(trailers))
     return commits.Commit(
         revision=revision,
         parents=tuple(parents),
         author_name=name,
         author_email=email.rstrip(">"),
         subject=subject,
+        message="\n\n".join(paragraphs),
         trailers=tuple(
             (key.lower(), value.strip())
             for key, _, value in (line.partition(":") for line in trailers)
@@ -126,6 +135,14 @@ def test_a_commit_is_read_from_the_repository(repo: GitRepo) -> None:
         author_name="Grace Hopper",
         author_email="Grace@Example.org",
         subject="feat(cli)!: add a thing",
+        message=(
+            "feat(cli)!: add a thing\n"
+            "\n"
+            "signed-OFF-by: Grace Hopper <grace@example.org>\n"
+            "Assisted-by: Claude (Anthropic)\n"
+            "Refs: one\n"
+            "Refs: two"
+        ),
         trailers=(
             ("signed-off-by", "Grace Hopper <grace@example.org>"),
             ("assisted-by", "Claude (Anthropic)"),
@@ -159,6 +176,13 @@ def test_prose_with_a_colon_is_not_a_trailer(repo: GitRepo) -> None:
     )
     commit = commits.load_commit(repo.root, "HEAD")
     assert commit.trailers == (("signed-off-by", PERSON),)
+    assert commit.message == (
+        "docs: explain\n"
+        "\n"
+        "Note: this paragraph is prose, not a trailer.\n"
+        "\n"
+        f"{SIGNED_OFF}"
+    )
 
 
 def test_a_range_is_read_parents_first_with_merges(repo: GitRepo) -> None:
@@ -545,10 +569,44 @@ def test_the_assistants_commit_passes_with_assisted_by_and_no_sign_off() -> (
     assert commits.signoff_problems(shouting) == []
 
 
-def test_the_assistants_commit_fails_without_assisted_by() -> None:
-    """Assistance must be disclosed."""
-    assert commits.signoff_problems(make(author=ASSISTANT)) == [
-        "is the assistant's commit and must carry an Assisted-by: trailer"
+@pytest.mark.parametrize(
+    "trailers",
+    [
+        pytest.param([], id="no trailer"),
+        pytest.param(["Assisted-by:"], id="a trailer without a value"),
+        pytest.param(["Assisted-by:   "], id="a trailer with a blank value"),
+        pytest.param(["Co-Authored-By: Claude <x@y.example>"], id="another"),
+    ],
+)
+def test_the_assistants_commit_fails_without_assisted_by(
+    trailers: Sequence[str],
+) -> None:
+    """Assistance must be disclosed, and the trailer must name the tool."""
+    commit = make(author=ASSISTANT, trailers=trailers)
+    assert commits.signoff_problems(commit) == [
+        "is the assistant's commit and must carry an Assisted-by: trailer "
+        "that names the tool"
+    ]
+
+
+def test_one_assisted_by_trailer_with_a_value_is_enough() -> None:
+    """An empty trailer beside a filled one does no harm."""
+    commit = make(author=ASSISTANT, trailers=["Assisted-by:", ASSISTED])
+    assert commits.signoff_problems(commit) == []
+
+
+def test_an_empty_assisted_by_trailer_is_read_from_the_repository(
+    repo: GitRepo,
+) -> None:
+    """Git keeps a trailer without a value; the rule does not accept it."""
+    base = start(repo)
+    empty = repo.commit(
+        "docs: undisclosed", author=ASSISTANT, trailers=["Assisted-by:"]
+    )
+    assert commits.load_commit(repo.root, empty).values("Assisted-by") == [""]
+    assert problems(repo, base) == [
+        f'{short(empty)} "docs: undisclosed": is the assistant\'s commit and '
+        "must carry an Assisted-by: trailer that names the tool"
     ]
 
 
@@ -567,6 +625,75 @@ def test_the_assistants_commit_fails_with_any_sign_off(signoff: str) -> None:
     assert commits.signoff_problems(commit) == [
         "is the assistant's commit and must not carry Signed-off-by: (an "
         "assistant cannot make that declaration)"
+    ]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        pytest.param(SIGNED_OFF, id="as a trailer would be written"),
+        pytest.param(f"  {SIGNED_OFF}", id="indented"),
+        pytest.param("signed-off-by : someone", id="lower case, spaced"),
+        pytest.param("SIGNED-OFF-BY:", id="upper case, no value"),
+    ],
+)
+def test_the_assistants_commit_fails_with_a_sign_off_anywhere_in_the_message(
+    line: str,
+) -> None:
+    """A sign-off line above the trailer block is still a sign-off.
+
+    Git does not list it as a trailer, but a tool that reads the whole
+    message for sign-offs would count it.
+    """
+    commit = make(
+        author=ASSISTANT,
+        body=[line, "A paragraph of prose after it."],
+        trailers=[ASSISTED],
+    )
+    assert commit.values("Signed-off-by") == []
+    assert commits.signoff_problems(commit) == [
+        "is the assistant's commit and must not carry Signed-off-by: (an "
+        "assistant cannot make that declaration)"
+    ]
+
+
+def test_words_about_signing_off_are_not_a_sign_off() -> None:
+    """Only a line that starts with the trailer's name counts."""
+    commit = make(
+        author=ASSISTANT,
+        body=["This commit never adds Signed-off-by: to anything."],
+        trailers=[ASSISTED],
+    )
+    assert commit.signoff_lines == []
+    assert commits.signoff_problems(commit) == []
+
+
+def test_a_sign_off_outside_the_trailers_is_read_from_the_repository(
+    repo: GitRepo,
+) -> None:
+    """The whole message of a real commit is read, not only its trailers."""
+    base = start(repo)
+    hidden = repo.commit(
+        "docs: assisted",
+        author=ASSISTANT,
+        trailers=[f"{SIGNED_OFF}\n", "Prose, then the trailers.\n", ASSISTED],
+    )
+    commit = commits.load_commit(repo.root, hidden)
+    assert commit.trailers == (("assisted-by", "Claude (Anthropic)"),)
+    assert commit.signoff_lines == [SIGNED_OFF]
+    assert problems(repo, base) == [
+        f'{short(hidden)} "docs: assisted": is the assistant\'s commit and '
+        "must not carry Signed-off-by: (an assistant cannot make that "
+        "declaration)"
+    ]
+
+
+def test_a_persons_sign_off_must_be_a_trailer() -> None:
+    """For the sign-off a person must carry, Git's own reading decides."""
+    commit = make(body=[SIGNED_OFF, "Prose after it."], trailers=["Refs: 1"])
+    assert commits.signoff_problems(commit) == [
+        "must carry Signed-off-by: Ada Tester <ada@example.org>, matching "
+        "its author"
     ]
 
 
@@ -614,7 +741,7 @@ def test_check_applies_the_sign_off_rule_to_every_commit(repo: GitRepo) -> None:
         f'{short(unsigned)} "docs: unsigned": must carry Signed-off-by: Ada '
         "Tester <ada@example.org>, matching its author",
         f'{short(undisclosed)} "docs: undisclosed": is the assistant\'s commit '
-        "and must carry an Assisted-by: trailer",
+        "and must carry an Assisted-by: trailer that names the tool",
         f'{short(signed)} "docs: signed by the assistant": is the assistant\'s '
         "commit and must not carry Signed-off-by: (an assistant cannot make "
         "that declaration)",
