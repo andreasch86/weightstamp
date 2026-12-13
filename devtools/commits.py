@@ -36,7 +36,9 @@ commit, where they must fail, and again at the next commit, where they must
 pass. It prints one line per pair: the "red then green" evidence. A ``feat``
 or ``fix`` commit on code that has no ``test`` commit directly before it, or
 whose ``test`` commit adds or changes no test file under ``tests/``, cannot
-show that evidence and fails the replay as well. Each run happens in a
+show that evidence and fails the replay as well. So does a code commit that
+itself changes or removes one of those test files: the code has to pass the
+tests as they were committed. Each run happens in a
 temporary ``git worktree``, which is removed afterwards; the test command is
 a parameter, to which the test files are appended.
 Its default runs pytest from the locked environment with ``--no-cov``: the
@@ -403,6 +405,13 @@ def _replay_pair(
         return False, (
             f"the test commit {test.label} adds or changes no test file "
             f"under {TEST_DIRECTORY}"
+        )
+    rewritten = sorted({path for _, path in commit.changes}.intersection(files))
+    if rewritten:
+        return False, (
+            f"this commit changes {' '.join(rewritten)}, which the test "
+            f"commit {test.label} added or changed: the code must pass the "
+            "tests as they were committed"
         )
     red = _run_at(root, test.revision, [*command, *files])
     green = _run_at(root, commit.revision, [*command, *files])
