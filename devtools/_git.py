@@ -24,7 +24,7 @@ from typing import Final
 
 # Git translates its messages where its translations are installed; the C
 # locale keeps them in English, so that a gate can read them. GNU gettext
-# leaves LANGUAGE alone under the C locale; it is emptied all the same.
+# does not consult LANGUAGE under the C locale; it is emptied all the same.
 _LOCALE: Final = {"LC_ALL": "C", "LANGUAGE": ""}
 
 
