@@ -34,6 +34,7 @@ WORD = wording.FORBIDDEN_WORDS[4]
 OTHER = wording.FORBIDDEN_WORDS[0]
 DISCLAIMER = f"Not independently {WORD}."
 ALLOW = wording.ALLOW_FILE
+HYPHENATED = [word for word in wording.FORBIDDEN_WORDS if "-" in word]
 
 
 def entry(path: str, text: str, reason: str = "a disclaimer") -> str:
@@ -152,6 +153,62 @@ def test_punctuation_does_not_hide_a_word(repo: GitRepo, text: str) -> None:
     and an identifier written with underscores says the word all the same.
     """
     assert uses(check(repo, {"doc.md": text + "\n"})) == [f'doc.md:1: "{WORD}"']
+
+
+def test_three_of_the_words_are_written_with_a_hyphen() -> None:
+    """The cases below run over each of them."""
+    assert len(HYPHENATED) == 3
+
+
+@pytest.mark.parametrize("word", HYPHENATED)
+@pytest.mark.parametrize(
+    "joint",
+    [
+        pytest.param(" ", id="a space"),
+        pytest.param("", id="nothing"),
+        pytest.param(" - ", id="a spaced hyphen"),
+        pytest.param("\u2010", id="the hyphen U+2010"),
+        pytest.param("\u2011", id="a non-breaking hyphen"),
+        pytest.param("\u2013", id="an en dash"),
+        pytest.param("\u2014", id="an em dash"),
+        pytest.param("\u2212", id="a minus sign"),
+        pytest.param("\u00ad", id="a soft hyphen"),
+    ],
+)
+def test_a_hyphenated_word_is_a_use_however_it_is_joined(
+    repo: GitRepo, word: str, joint: str
+) -> None:
+    """A space, no hyphen at all or another dash make the same claim."""
+    written = word.replace("-", joint).upper()
+    problems = check(repo, {"doc.md": f"It is {written}.\n"})
+    assert uses(problems) == [f'doc.md:1: "{written}"']
+
+
+@pytest.mark.parametrize("word", HYPHENATED)
+def test_a_hyphenated_word_wrapped_over_two_lines_is_a_use(
+    repo: GitRepo, word: str
+) -> None:
+    """A line break at the hyphen, or in its place, does not hide the word.
+
+    The message gives the line the word starts on and quotes it on one
+    line.
+    """
+    first, second = word.split("-")
+    text = f"It is {first}-\n{second}, or\n{first}\n    {second}.\n"
+    assert uses(check(repo, {"doc.md": text})) == [
+        f'doc.md:1: "{first}- {second}"',
+        f'doc.md:3: "{first} {second}"',
+    ]
+
+
+@pytest.mark.parametrize("word", HYPHENATED)
+def test_the_halves_of_a_hyphenated_word_are_not_uses(
+    repo: GitRepo, word: str
+) -> None:
+    """Either half alone, or the two with other text between, is no use."""
+    first, second = word.split("-")
+    text = f"{first}.\n{second}.\n{first} and {second}.\n{first}. {second}\n"
+    assert check(repo, {"doc.md": text}) == []
 
 
 def test_the_message_names_file_line_and_remedy(repo: GitRepo) -> None:
