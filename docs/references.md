@@ -4,8 +4,9 @@ Every standard, specification, guidance document, paper, vendor page and
 upstream source that informed the design so far, with version, date and
 link. Decision records cite these by tag. Unless marked otherwise, each
 entry was opened and checked on 2026-12-05 or 2026-12-06; the entries under
-"Upstream projects" were read on 2026-12-09. Files hosted on GitHub were
-read in their raw form or from a local clone.
+"Upstream projects" were read on 2026-12-09. Entries added or read again
+on 2026-12-13, when the pipeline was built, say so in their own row. Files
+hosted on GitHub were read in their raw form or from a local clone.
 
 Citing a document here means only that it informed the design. Nothing on
 this page claims certification, validation, audit or compliance; the project
@@ -63,16 +64,16 @@ endorsed it.
 | R-MT | The OpenSSF model-signing library (package `model-signing`, repository `sigstore/model-transparency`) | release 1.1.1, 10 October 2025; main branch read at commit `88b6c8f`, 9 December 2026 | <https://pypi.org/project/model-signing/> · <https://github.com/sigstore/model-transparency> |
 | R-MT-595 ◇ | `sigstore/model-transparency` issue #595, on support for ML-DSA signing and verification of models | opened 29 December 2025; open on 9 December 2026 | <https://github.com/sigstore/model-transparency/issues/595> |
 | R-MT-596 ◇ | `sigstore/model-transparency` pull request #596, *Add ML-DSA Signing Implementation* (its branch was read directly; its discussion was not) | closed unmerged 22 January 2026 | <https://github.com/sigstore/model-transparency/pull/596> |
-| R-MT-CONTRIB | `sigstore/model-transparency`, `CONTRIBUTING.md` and pull-request template | commit `88b6c8f`, 9 December 2026 | <https://github.com/sigstore/model-transparency/blob/main/CONTRIBUTING.md> |
+| R-MT-CONTRIB | `sigstore/model-transparency`, `CONTRIBUTING.md` and pull-request template | commit `88b6c8f`, 9 December 2026; `CONTRIBUTING.md` read again at commit `1ca2b4b`, 13 December 2026 | <https://github.com/sigstore/model-transparency/blob/main/CONTRIBUTING.md> |
 | R-OMS-REGISTRY | `ossf/model-signing-spec`, `algorithm-registry.md` | commit `91bf841`, 18 September 2026 | <https://github.com/ossf/model-signing-spec/blob/main/algorithm-registry.md> |
 | R-OMS-CONFORMANCE | `ossf/model-signing-spec`, conformance suite (`conformance/`) | commit `91bf841`, 18 September 2026 | <https://github.com/ossf/model-signing-spec/tree/main/conformance> |
 | R-SIGSTORE-PQC-BLOG | Sigstore blog, *Post-Quantum Cryptography for Sigstore* | 2 October 2026 | <https://blog.sigstore.dev/pqc-sigstore/> |
 | R-SIGSTORE-BUNDLE-V2 † | Sigstore bundle version 2 (`protos/sigstore_bundle_v2.proto` in `sigstore/protobuf-specs`) | unreleased draft, marked unstable; last changed in commit `755809c`, 3 December 2026 | <https://github.com/sigstore/protobuf-specs/blob/main/protos/sigstore_bundle_v2.proto> |
-| R-SIGSTORE-AI-POLICY | Sigstore, policy on AI assistance in contributions (`AI_POLICY.md` in `sigstore/.github`) | undated; read 2026-12-09 | <https://github.com/sigstore/.github/blob/main/AI_POLICY.md> |
+| R-SIGSTORE-AI-POLICY | Sigstore, policy on AI assistance in contributions (`AI_POLICY.md` in `sigstore/.github`) | undated; read 2026-12-09, and again at commit `bfd8b21` on 2026-12-13 | <https://github.com/sigstore/.github/blob/main/AI_POLICY.md> |
 | R-SIGSTORE-PY-1966 ◇ | `sigstore/sigstore-python` issue #1966, *Sigstore v2 (PQC) Support in sigstore-python* | opened 5 November 2026; open on 9 December 2026 | <https://github.com/sigstore/sigstore-python/issues/1966> |
 | R-COSIGN-5269 ◇ | `sigstore/cosign` issue #5269, *ML-DSA support* | opened 30 November 2026; open on 9 December 2026 | <https://github.com/sigstore/cosign/issues/5269> |
-| R-DCO | Developer Certificate of Origin | version 1.1 (copyright 2004, 2006) | <https://developercertificate.org/> |
-| R-COVENANT | Contributor Covenant (code of conduct) | 3.0 was the current version on 2026-12-09, offered under CC BY-SA 4.0; the version adopted is fixed in ADR 0010 | <https://www.contributor-covenant.org/> |
+| R-DCO | Developer Certificate of Origin | version 1.1 (copyright 2004, 2006); read again 2026-12-13 | <https://developercertificate.org/> |
+| R-COVENANT | Contributor Covenant (code of conduct) | version 3.0, offered under CC BY-SA 4.0; adopted by link in ADR 0010; read 2026-12-13 | <https://www.contributor-covenant.org/version/3/0/code_of_conduct/> |
 
 ## Transition guidance and policy
 
@@ -149,7 +150,7 @@ endorsed it.
 | R-MYPY | mypy command-line reference (`--strict`) | 2.4.1, 28 October 2026 | <https://mypy.readthedocs.io/en/stable/command_line.html> |
 | R-TY | ty changelog | 1.0.0, 1 December 2026 | <https://github.com/astral-sh/ty/blob/main/CHANGELOG.md> |
 | R-IMPORT-LINTER | import-linter contract types and release notes | 2.17, 18 November 2026 | <https://import-linter.readthedocs.io/en/stable/> |
-| R-COVERAGE | coverage.py configuration and exclusion reference | 7.18.0, 29 November 2026 | <https://coverage.readthedocs.io/en/latest/config.html> |
+| R-COVERAGE | coverage.py configuration and exclusion reference | 7.18.0, 29 November 2026; both pages read again 2026-12-13 | <https://coverage.readthedocs.io/en/latest/config.html> · <https://coverage.readthedocs.io/en/latest/excluding.html> |
 | R-PYTEST | pytest configuration reference | 9.2.0, 27 October 2026 | <https://docs.pytest.org/en/stable/reference/customize.html> |
 | R-HYPOTHESIS | Hypothesis reference | 6.170.29, 5 December 2026 | <https://hypothesis.readthedocs.io/en/latest/reference/api.html> |
 | R-TYPER | Typer release notes | 0.29.3, 25 November 2026 | <https://typer.tiangolo.com/release-notes/> |
@@ -167,6 +168,16 @@ endorsed it.
 | R-GH-PROJECTS | GitHub Docs, REST interface for Projects (token types accepted) | read 2026-12-05 | <https://docs.github.com/en/rest/projects> |
 | R-GH-DEPENDABOT | GitHub Docs, Dependabot supported ecosystems | read 2026-12-05 | <https://docs.github.com/en/code-security/reference/supply-chain-security/supported-ecosystems-and-repositories> |
 | R-GH-ACTIONS-SEC | GitHub Docs, secure use reference for Actions (pinning) | read 2026-12-05 | <https://docs.github.com/en/actions/reference/security/secure-use> |
+| R-GH-REQUIRED-CHECKS | GitHub Docs, troubleshooting required status checks (a job skipped by a condition reports success; `always()` with `needs`) | read 2026-12-13 | <https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks> |
+| R-GH-MERGE | GitHub Docs, about merge methods on GitHub | read 2026-12-13 | <https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/about-merge-methods-on-github> |
+| R-GH-SIGNOFF | GitHub Docs, managing the commit signoff policy for your repository | read 2026-12-13 | <https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/managing-the-commit-signoff-policy-for-your-repository> |
+| R-GH-PVR | GitHub Docs, privately reporting a security vulnerability | read 2026-12-13 | <https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately> |
+| R-GH-DEPENDABOT-OPTIONS | GitHub Docs, Dependabot options reference (`cooldown`, `commit-message`) | read 2026-12-13, in the page's source in `github/docs` | <https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference> |
+| R-GH-RUNNERS | `actions/runner-images`, list of hosted runner images and their labels | read 2026-12-13 | <https://github.com/actions/runner-images> |
+| R-ACTIONS-PINNED | The definitions and READMEs of the actions the workflows pin: `actions/checkout` v7.0.1, `astral-sh/setup-uv` v10.4.2, `github/codeql-action` v4.39.5, `actions/upload-artifact` v7.0.2, `actions/dependency-review-action` v5.0.1, `actions/setup-go` v7.1.0 | each read at its pinned commit, 2026-12-13 | <https://github.com/actions/checkout> · <https://github.com/astral-sh/setup-uv> · <https://github.com/github/codeql-action> · <https://github.com/actions/upload-artifact> · <https://github.com/actions/dependency-review-action> · <https://github.com/actions/setup-go> |
+| R-ZIZMOR | zizmor documentation (audits) | zizmor 1.33.1, 22 November 2026; read 2026-12-13 | <https://docs.zizmor.sh/audits/> |
+| R-GITLEAKS | gitleaks (secret scanner; MIT licence) | v8.30.1, commit `83d9cd6`, 12 March 2026; source read and built 2026-12-13 | <https://github.com/gitleaks/gitleaks> |
+| R-REPOSTATUS | repostatus.org, project status badges (the "Concept" badge in the README) | read 2026-12-13; the badge address names the version "latest" | <https://www.repostatus.org/> |
 
 ## Licensing and attribution
 
@@ -175,7 +186,7 @@ endorsed it.
 | R-SPDX | SPDX licence list | 3.29.0, 16 September 2026 | <https://spdx.org/licenses/> |
 | R-MPL2 | Mozilla Public License | 2.0, January 2012 | <https://www.mozilla.org/en-US/MPL/2.0/> |
 | R-APACHE2 | Apache License | 2.0, January 2004 | <https://www.apache.org/licenses/LICENSE-2.0> |
-| R-CFF | Citation File Format | 1.2.0; read 2026-12-06 | <https://citation-file-format.github.io/> |
+| R-CFF | Citation File Format | 1.2.0; read 2026-12-06; its schema used to check `CITATION.cff` on 2026-12-13 | <https://citation-file-format.github.io/> |
 | R-MADR | Markdown Architectural Decision Records | 4.0.0, 17 September 2024 | <https://adr.github.io/madr/> |
 
 ## Design method
@@ -191,7 +202,7 @@ FIPS 180-4 and the other hash-function references (ADR 0005); the pinned
 commit of the upstream library and upstream's discussion on carrying several
 signed claims per model (ADR 0006, relationship to the upstream format);
 NIST SP 800-57 (key management, ADR 0007); FIPS 205, the SLH-DSA standard
-(ADR 0008); whatever ADR 0010 (contribution policy) relies on beyond the
-Developer Certificate of Origin and the code of conduct above; the source
-for the SOLID principles (with the component diagrams in the "Sign and
-verify" milestone).
+(ADR 0008); the source for the SOLID principles (with the component
+diagrams in the "Sign and verify" milestone). What ADR 0010 (contribution
+policy) relies on was added on 2026-12-13, under "Upstream projects" and
+"Tooling and platform".

@@ -1,6 +1,6 @@
 # weightstamp glossary — the shared language
 
-Status: **awaiting approval with the plan** · Amended 2026-12-09 for the new brief · Applies to code, tests, documentation, issues and commit messages.
+Status: **approved by the owner with the plan on 2026-12-13** · Amended 2026-12-09 for the new brief · Applies to code, tests, documentation, issues and commit messages.
 
 One term, one meaning. If a word below appears in code it carries exactly this
 meaning; if a concept is missing, add it here first. Terms follow British
