@@ -108,6 +108,21 @@ def test_each_kind_of_text_file_is_read(repo: GitRepo, suffix: str) -> None:
     ]
 
 
+def test_the_notice_file_is_read_by_name(repo: GitRepo) -> None:
+    """``NOTICE`` has no suffix, but it is prose that ships in the wheel.
+
+    Only the project's own file at the root is meant: a file of that name
+    further down belongs to whatever was copied there.
+    """
+    assert wording.NAMES == ("NOTICE",)
+    files = {
+        "NOTICE": f"{WORD}\n",
+        "NOTICES": f"{WORD}\n",
+        "tests/vectors/source/NOTICE": f"{WORD}\n",
+    }
+    assert uses(check(repo, files)) == [f'NOTICE:1: "{WORD}"']
+
+
 def test_other_files_and_untracked_files_are_not_read(repo: GitRepo) -> None:
     """Only tracked files of the listed types are in scope."""
     files = {"data.json": f'"{WORD}"\n', "LICENSE": f"{WORD}\n"}
