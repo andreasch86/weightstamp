@@ -67,16 +67,20 @@ Assisted-by: Name of the tool (its maker)
 
 The trailer discloses; it does not replace your sign-off. You answer for
 everything in a commit you sign, whoever or whatever drafted it. An AI
-assistant never adds a `Signed-off-by:` line: a sign-off is a person's own
-declaration.
+assistant never adds a `Signed-off-by:` line, as a trailer or anywhere else
+in a commit message: a sign-off is a person's own declaration.
 
 The build tells three kinds of commit apart, by author:
 
 | Commit | Rule |
 |---|---|
-| Made in the owner's AI assistant sessions (author e-mail `noreply@anthropic.com`) | Must carry `Assisted-by:` and must not carry `Signed-off-by:`. It is covered by the owner's sign-off on the merge. |
+| Made in the owner's AI assistant sessions (author e-mail `noreply@anthropic.com`) | Must carry an `Assisted-by:` trailer that names the tool and must not carry `Signed-off-by:`. It is covered by the owner's sign-off on the merge. |
 | Made by an automated account (author name ends in `[bot]`, such as Dependabot) | Exempt. |
 | Every other commit | Must carry a `Signed-off-by:` whose name and e-mail match the author. |
+
+A merge commit inside a pull request is held to none of these rules: the
+build names it and leaves it to the owner's review. Keep such a commit to
+the merge itself, and make any change of your own in an ordinary commit.
 
 ## Test first
 
@@ -90,6 +94,12 @@ The build checks this for every `feat:` or `fix:` commit that changes a
 file under `src/` or `devtools/`, and then replays each pair: the tests
 of the `test:` commit must fail at that commit and pass at the next. A
 commit that changes only configuration or documents needs no test commit.
+
+Two things make a pair show nothing, and fail the replay. The `test:`
+commit has to hold a test that runs and fails: a file with no test in it
+does not count. And the code commit must leave the test files of its
+`test:` commit alone: the code has to pass the tests as they were
+committed. If a test needs changing, change it in a new `test:` commit.
 
 Coverage is 100 % of lines and branches, with no exclusions of any kind:
 `# pragma: no cover` has no effect, and there is no list of omitted files
@@ -120,16 +130,51 @@ decision record 0004; the build checks it on every `.py` and `.sh` file.
 After any change to the dependencies, regenerate the notices (the last
 command in the table below, without `--check`).
 
+For a package whose metadata gives no licence, or only a family name such
+as "BSD License", `licence-policy.toml` holds a manual determination: a
+record that someone read the licence file of one release. It settles that
+release only. When such a package moves to another version, or its
+metadata changes, the licence gate fails until the licence file of the new
+release has been read and the record brought up to date. The same kind of
+record speaks for a package that is locked for another platform only and
+so is missing from the bill of materials.
+
+### New releases, and security fixes
+
+A new release of a dependency is taken only once it is seven days old.
+Dependabot waits that long before it proposes a version update, and uv
+enforces the same wait itself (`exclude-newer` in `pyproject.toml`): it
+will not lock a younger release for anyone. Unlike Dependabot's, uv's wait
+makes no exception for a security fix, while the `audit` job fails as soon
+as an advisory is published. To take a fix that is younger than seven
+days, name the package in `pyproject.toml`, under `[tool.uv]`, with a
+cutoff just after the release:
+
+```toml
+exclude-newer-package = { some-package = "2026-12-11T00:00:00Z" }
+```
+
+then run `uv lock --upgrade-package some-package==<fixed version>`, and
+remove the line once the release is seven days old. Check the licence of
+the new release as for any other update.
+
+Dependabot's own uv may be older than the uv this project requires; while
+it is, its updates of the Python tools do not arrive, and they are made by
+hand with `uv lock --upgrade-package <name>`. Its log is under
+*Insights → Dependency graph → Dependabot*.
+
 ## Wording
 
 The project never claims an assessment it has not had, or a property no one
 can promise. The words "certified", "compliant", "compliance", "validated",
 "audited", "quantum-proof", "future-proof", "unbreakable" and
 "military-grade" fail the build wherever they appear, unless the sentence is
-a disclaimer listed word for word in `wording-allow.toml`. For a standard,
-write "designed to align with"; for another project, "compatible with".
-Nothing may suggest that the upstream projects have reviewed or endorsed
-this one.
+a disclaimer listed word for word in `wording-allow.toml`. That holds for a
+word between underscores, in prose or in an identifier, and for the three
+hyphenated words written with a space, with another dash or with no hyphen
+at all. For a standard, write "designed to align with"; for another
+project, "compatible with". Nothing may suggest that the upstream projects
+have reviewed or endorsed this one.
 
 ## Running the gates locally
 
@@ -159,24 +204,44 @@ Every gate below is the command the build runs.
 | Red then green | `uv run --locked python -m devtools.commits replay --base origin/main --head HEAD` |
 | Lockfile | `uv lock --check` |
 | Known vulnerabilities | `uv run --locked pip-audit` |
-| Workflows | `uv run --locked zizmor .github/workflows` |
+| Workflows | `uv run --locked zizmor --offline .github/workflows` |
 | Build | `uv build` |
 | Bill of materials | `uv run --locked cyclonedx-py environment --pyproject pyproject.toml --sv 1.7 --of JSON --output-reproducible -o sbom.cdx.json` |
-| Licences | `uv run --locked python -m devtools.licences check sbom.cdx.json --policy licence-policy.toml` |
+| Licences | `uv run --locked python -m devtools.licences check sbom.cdx.json --policy licence-policy.toml --lock uv.lock` |
 | Notices | `uv run --locked python -m devtools.licences notices sbom.cdx.json --policy licence-policy.toml --check THIRD_PARTY_NOTICES.md` |
 
 The last three run in that order: the licence gate and the notices are
-judged on the bill of materials. The notices are generated on Linux with
-Python 3.12, which is where the build checks them.
+judged on the bill of materials, which describes the environment it is
+written in. The build writes it on Linux with Python 3.12, and that is
+where the licence gate and the notices are judged. One locked package,
+`colorama`, is installed on Windows only. The licence gate covers it on
+every platform: `--lock uv.lock` makes it compare the lockfile with the
+bill of materials, and `licence-policy.toml` records that package's
+licence. The notices list what is installed, so on Windows the notices
+check reports a difference from the committed file; that is expected
+there, and only there.
+
+The documents check reads the forms these documents use; it is not a
+Markdown parser. Start every table row with `|`, keep code fences out of
+block quotes, and write a link either inline or with a definition of its
+label in the same file. The module `devtools/docscheck.py` lists what it
+does not see.
+
+zizmor runs with `--offline` everywhere. Left to itself it goes online
+whenever a GitHub token is in the environment, and would then run audits
+on your machine that the build, which has no token, never runs.
 
 Some checks run only on GitHub: CodeQL, dependency review, the scan for
 committed secrets, and the tests on macOS, Windows and a newer Python.
 
-Hooks are optional. `prek install` (or `pre-commit install`) sets up the
-ones in `.pre-commit-config.yaml`: the quick checks before each commit, the
-form of the commit message as you write it, and the tests and the commit
-rules before each push. They run the same commands as the build; the
-build, not the hooks, is what decides.
+Hooks are optional. The hook runner is not among the locked tools: bring
+[prek](https://github.com/j178/prek) or
+[pre-commit](https://pre-commit.com/) from your own tooling, for example
+with `uv tool install prek`. Then `prek install` (or `pre-commit install`)
+sets up the hooks in `.pre-commit-config.yaml`: the quick checks before
+each commit, the form of the commit message as you write it, and the tests
+and the commit rules before each push. They run the same commands as the
+build; the build, not the hooks, is what decides.
 
 ## What the owner does
 
