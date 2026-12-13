@@ -153,14 +153,68 @@ def test_only_whole_words_count(repo: GitRepo, text: str) -> None:
     assert check(repo, {"doc.md": text + "\n"}) == []
 
 
+# One of each range of characters that show nothing, as Unicode lists them,
+# and a few more from the ranges most likely to be met.
 INVISIBLE = [
     pytest.param("\u00ad", id="a soft hyphen"),
+    pytest.param("\u034f", id="the combining grapheme joiner"),
+    pytest.param("\u061c", id="the Arabic letter mark"),
+    pytest.param("\u115f", id="a Hangul choseong filler"),
+    pytest.param("\u17b4", id="a Khmer inherent vowel"),
+    pytest.param("\u180e", id="the Mongolian vowel separator"),
     pytest.param("\u200b", id="a zero-width space"),
     pytest.param("\u200c", id="a zero-width non-joiner"),
     pytest.param("\u200d", id="a zero-width joiner"),
+    pytest.param("\u200e", id="a left-to-right mark"),
+    pytest.param("\u202a", id="a left-to-right embedding"),
     pytest.param("\u2060", id="a word joiner"),
+    pytest.param("\u2061", id="a function application"),
+    pytest.param("\u2066", id="a left-to-right isolate"),
+    pytest.param("\u3164", id="the Hangul filler"),
+    pytest.param("\ufe0f", id="a variation selector"),
     pytest.param("\ufeff", id="a zero-width no-break space"),
+    pytest.param("\uffa0", id="the halfwidth Hangul filler"),
+    pytest.param("\ufff0", id="a code point kept for more of them"),
+    pytest.param("\U0001bca0", id="a shorthand format control"),
+    pytest.param("\U0001d173", id="a musical format control"),
+    pytest.param("\U000e0020", id="a tag character"),
+    pytest.param("\U000e0100", id="a supplementary variation selector"),
 ]
+
+
+def test_the_characters_that_show_nothing_are_unicodes_own_list() -> None:
+    """They are every character Unicode calls default-ignorable.
+
+    Unicode gives the property Default_Ignorable_Code_Point to the
+    characters that a program shows nothing for unless it supports them:
+    format controls, variation selectors, fillers, tag characters and code
+    points kept for more of the kind. The ranges are written out here as
+    Unicode 15.0 lists them, so that a range dropped from the gate fails.
+    """
+    ranges = [
+        (0x00AD, 0x00AD),
+        (0x034F, 0x034F),
+        (0x061C, 0x061C),
+        (0x115F, 0x1160),
+        (0x17B4, 0x17B5),
+        (0x180B, 0x180F),
+        (0x200B, 0x200F),
+        (0x202A, 0x202E),
+        (0x2060, 0x206F),
+        (0x3164, 0x3164),
+        (0xFE00, 0xFE0F),
+        (0xFEFF, 0xFEFF),
+        (0xFFA0, 0xFFA0),
+        (0xFFF0, 0xFFF8),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0000, 0xE0FFF),
+    ]
+    expected = [
+        code for first, last in ranges for code in range(first, last + 1)
+    ]
+    removed = wording._INVISIBLE
+    assert removed == dict.fromkeys(expected)
 
 
 @pytest.mark.parametrize("invisible", INVISIBLE)
