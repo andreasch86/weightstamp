@@ -67,7 +67,10 @@ temporary ``git worktree``, which is removed afterwards; the test command is
 a parameter, to which the test files are appended. While a worktree exists,
 a signal that asks the process to stop - SIGTERM, and SIGHUP where there is
 one - is turned into an exit, so that the worktree is removed on the way
-out as it is after Ctrl-C. A process that is killed outright leaves its
+out as it is after Ctrl-C. A signal the process was started with ignored
+stays ignored: a replay run under ``nohup`` is not stopped by a hangup.
+Afterwards each signal has the handler it had before, the caller's own
+included. A process that is killed outright leaves its
 worktree behind; ``git worktree list`` shows it and ``git worktree remove
 --force`` removes it. The test command has no time limit of its own: the CI
 job that runs the replay has one.
@@ -472,9 +475,12 @@ def _stop(signum: int, frame: types.FrameType | None) -> NoReturn:
 @contextlib.contextmanager
 def _stoppable() -> Iterator[None]:
     # While this is open, a signal in STOP_SIGNALS unwinds the process
-    # instead of ending it where it stands; afterwards the handlers are as
-    # they were.
-    previous = {signum: signal.signal(signum, _stop) for signum in STOP_SIGNALS}
+    # instead of ending it where it stands, unless the process ignores it;
+    # afterwards the handlers are as they were.
+    previous = {}
+    for signum in STOP_SIGNALS:
+        if signal.getsignal(signum) is not signal.SIG_IGN:
+            previous[signum] = signal.signal(signum, _stop)
     try:
         yield
     finally:
