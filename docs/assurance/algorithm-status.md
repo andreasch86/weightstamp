@@ -130,7 +130,12 @@ signing [R-CVE-2026-41990] and wolfSSL ECDSA certificate verification
 * A new result on SLH-DSA or FN-DSA, or publication of FIPS 206.
 
 A scheduled job opens a review issue every month, and the release job fails
-if this page's review date is more than 31 days old (ADR 0001).
+if this page's review date is more than 31 days old (ADR 0001). The issue
+is a reminder, and the review does not depend on it: GitHub switches a
+scheduled workflow off when a public repository has seen no activity for 60
+days, and the reminders then stop until someone presses "Enable workflow"
+on the page of the workflow "Scheduled" under the Actions tab. The review
+is due every month whether or not an issue says so.
 
 ## Limits of this review
 

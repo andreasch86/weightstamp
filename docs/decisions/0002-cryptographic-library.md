@@ -1,5 +1,5 @@
 ---
-status: proposed — awaiting approval with the plan
+status: accepted (approved by the owner with the plan on 2026-12-13)
 date: 2026-12-09
 decision-makers: project owner
 consulted: —

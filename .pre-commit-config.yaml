@@ -1,0 +1,203 @@
+# Copyright 2026 The weightstamp Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Git hooks (ADR 0001). The build on GitHub decides; the hooks only bring
+# its verdict forward.
+#
+# Every hook but one is local and runs a command of the CI pipeline, word
+# for word, through the locked environment, so a hook and its CI job cannot
+# disagree. They need only Git and uv (the version pyproject.toml requires).
+#
+# The hook runner itself is not one of the locked tools: bring prek or
+# pre-commit from your own tooling (`uv tool install prek`, for one).
+#
+# Install with `prek install` (or `pre-commit install`). That sets up:
+#   * before each commit: the quick checks;
+#   * on each commit message: the Conventional Commits format;
+#   * before each push: the tests with the coverage gate, the commit rules
+#     and, when a dependency file changed, the licence gate.
+# The hooks in the `manual` stage need the network or take longer; run them
+# with `prek run --hook-stage manual --all-files`.
+
+minimum_pre_commit_version: "3.2.0"
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: local
+    hooks:
+      # --- before each commit ---------------------------------------------
+      - id: lock
+        name: lock (uv lock --check)
+        entry: uv lock --check
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock)$
+
+      - id: lint
+        name: lint (ruff check)
+        entry: uv run --locked ruff check .
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: format
+        name: lint (ruff format --check)
+        entry: uv run --locked ruff format --check .
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: typing
+        name: typing (mypy)
+        entry: uv run --locked mypy
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: architecture
+        name: architecture (lint-imports)
+        entry: uv run --locked lint-imports
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: headers
+        name: licence headers
+        entry: uv run --locked python -m devtools.headers
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: wording
+        name: wording
+        entry: uv run --locked python -m devtools.wording
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: documents
+        name: documents
+        entry: uv run --locked python -m devtools.docscheck
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: workflows
+        name: workflow lint (zizmor)
+        entry: uv run --locked zizmor --offline .github/workflows
+        language: system
+        pass_filenames: false
+        files: ^\.github/workflows/
+
+      # --- before each push -----------------------------------------------
+      - id: tests
+        name: tests and coverage (pytest)
+        entry: uv run --locked pytest
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      # The commits a pull request against main would hold.
+      - id: commits
+        name: commits (subjects, test before code, sign-off)
+        entry: >-
+          uv run --locked python -m devtools.commits check
+          --base origin/main --head HEAD
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+
+      # The three licence hooks run in this order and share sbom.cdx.json.
+      # The bill of materials describes the environment it is made in. One
+      # dependency (colorama) is installed only on Windows; the licence
+      # gate judges it everywhere, through the lockfile and its record in
+      # licence-policy.toml, but the notices list what is installed, so
+      # the notices check differs on Windows from the committed file,
+      # which CI generates on Linux.
+      - id: bill-of-materials
+        name: bill of materials (cyclonedx-py)
+        entry: >-
+          uv run --locked cyclonedx-py environment
+          --pyproject pyproject.toml --sv 1.7 --of JSON
+          --output-reproducible -o sbom.cdx.json
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock|licence-policy\.toml|THIRD_PARTY_NOTICES\.md)$
+        stages: [pre-push]
+
+      - id: licences
+        name: licence gate
+        entry: >-
+          uv run --locked python -m devtools.licences check sbom.cdx.json
+          --policy licence-policy.toml --lock uv.lock
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock|licence-policy\.toml|THIRD_PARTY_NOTICES\.md)$
+        stages: [pre-push]
+
+      - id: notices
+        name: notices are current
+        entry: >-
+          uv run --locked python -m devtools.licences notices sbom.cdx.json
+          --policy licence-policy.toml --check THIRD_PARTY_NOTICES.md
+        language: system
+        pass_filenames: false
+        files: ^(pyproject\.toml|uv\.lock|licence-policy\.toml|THIRD_PARTY_NOTICES\.md)$
+        stages: [pre-push]
+
+      # --- on request -----------------------------------------------------
+      - id: audit
+        name: vulnerability audit (pip-audit)
+        entry: uv run --locked pip-audit
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [manual]
+
+      - id: build
+        name: build (uv build)
+        entry: uv build
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [manual]
+
+  # The one hook that is downloaded: the hook runner fetches this repository
+  # at the commit below and builds it on first use. conventional-pre-commit
+  # is Apache-2.0 and has no dependencies of its own; the commit is the one
+  # behind its tag v4.5.0. It checks the subject of a commit as it is
+  # written. The types are those of `devtools.commits`, which remains the
+  # rule that decides: it also checks commit order and sign-off, before a
+  # push and in CI.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: 33b50eb042bee26eac0ee96ad84aa9c1b4dccdd8 # frozen: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        name: commit message (Conventional Commits)
+        stages: [commit-msg]
+        args:
+          - feat
+          - fix
+          - test
+          - docs
+          - refactor
+          - build
+          - ci
+          - chore
+          - perf
+          - style
+          - revert

@@ -1,5 +1,5 @@
 ---
-status: accepted (owner's rulings of 2026-12-06 and 2026-12-09); the wording of this record awaits approval with the plan
+status: accepted (owner's rulings of 2026-12-06 and 2026-12-09); wording approved with the plan on 2026-12-13
 date: 2026-12-09
 decision-makers: project owner
 consulted: —

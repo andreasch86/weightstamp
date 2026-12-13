@@ -1,0 +1,587 @@
+# Copyright 2026 The weightstamp Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The checks that every pull request and every push to main must pass
+# (ADR 0001). `ci-gate` is the single check that branch protection requires;
+# it depends on every other job in this file.
+#
+# Rules for this file:
+# * every action is pinned to a full commit hash, with its version in a
+#   comment; each hash was checked against its tag with `git ls-remote`;
+# * uv itself is pinned by version and by the SHA-256 of its release
+#   archive, and no archive is accepted without one (`require-checksums`);
+#   so is the Go release that builds gitleaks in the `secrets` job;
+# * the token is read-only, no secret is used, and nothing a contributor
+#   controls is written into a script: such values pass through `env`;
+# * every command is the one CONTRIBUTING.md gives for running the gate
+#   locally.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run it supersedes. A push to
+# main gets a group of its own, named after its commit: runs on main are
+# never cancelled, and none waits behind another, where GitHub would drop
+# it as soon as a third arrived.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The uv release that pyproject.toml requires and that wrote uv.lock.
+  UV_VERSION: "0.13.15"
+  # The SHA-256 of that release's archive for each kind of runner used
+  # here: uv-x86_64-unknown-linux-gnu.tar.gz, uv-aarch64-apple-darwin.tar.gz
+  # and uv-x86_64-pc-windows-msvc.zip. Read on 2026-12-13 from the `.sha256`
+  # files of the release on GitHub; Astral's mirror and its list of versions
+  # give the same values. setup-uv knows no checksum of its own for a
+  # release newer than itself and would otherwise take one from the place
+  # the archive comes from. To move to another uv release, change the
+  # version above and in pyproject.toml, and these three values with it.
+  SHA256_UV_LINUX_X86_64: "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"
+  SHA256_UV_MACOS_ARM64: "fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21"
+  SHA256_UV_WINDOWS_X86_64: "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c"
+  # The floor of `requires-python`; the `test` job also runs on a newer one.
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Lint
+        run: uv run --locked ruff check .
+      - name: Check the formatting
+        run: uv run --locked ruff format --check .
+
+  typing:
+    name: typing
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Type-check
+        run: uv run --locked mypy
+
+  architecture:
+    name: architecture
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Check the import contracts
+        run: uv run --locked lint-imports
+
+  test:
+    name: test (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The images that the `-latest` labels named on 2026-12-13, by their
+        # own names so that a run does not change under us. macOS is Arm64:
+        # Intel macOS is not supported (docs/plan.md, section 3).
+        os:
+          - ubuntu-26.04
+          - macos-26
+          - windows-2025
+        python:
+          - "3.12"
+        include:
+          # The newest Python for which every locked tool ships a wheel.
+          - os: ubuntu-26.04
+            python: "3.15"
+    steps:
+      - name: Keep line endings as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          # The archive differs with the runner, and so does its checksum.
+          checksum: >-
+            ${{ runner.os == 'Linux' && env.SHA256_UV_LINUX_X86_64
+            || runner.os == 'macOS' && env.SHA256_UV_MACOS_ARM64
+            || env.SHA256_UV_WINDOWS_X86_64 }}
+          require-checksums: true
+          python-version: ${{ matrix.python }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      # Coverage is part of the test run: pyproject.toml measures lines and
+      # branches and fails the run below 100 % (ADR 0009).
+      - name: Run the tests with the coverage gate
+        run: uv run --locked pytest
+
+  licences:
+    name: licences
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Write the software bill of materials
+        run: >-
+          uv run --locked cyclonedx-py environment
+          --pyproject pyproject.toml --sv 1.7 --of JSON
+          --output-reproducible -o sbom.cdx.json
+      # The bill of materials lists what is installed on this runner. The
+      # lockfile also holds packages for other platforms; `--lock` fails
+      # the job on any of those that licence-policy.toml has not judged.
+      - name: Check every licence against the policy
+        run: >-
+          uv run --locked python -m devtools.licences check sbom.cdx.json
+          --policy licence-policy.toml --lock uv.lock
+      - name: Check that the third-party notices are current
+        run: >-
+          uv run --locked python -m devtools.licences notices sbom.cdx.json
+          --policy licence-policy.toml --check THIRD_PARTY_NOTICES.md
+      # Kept even when a check above fails, so that the failure can be read
+      # against the bill of materials it was judged on.
+      - name: Keep the bill of materials
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          if-no-files-found: error
+
+  headers:
+    name: headers
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Check the licence headers
+        run: uv run --locked python -m devtools.headers
+
+  wording:
+    name: wording
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Check the wording
+        run: uv run --locked python -m devtools.wording
+
+  documents:
+    name: documents
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Check links, reference tags, tables and code fences
+        run: uv run --locked python -m devtools.docscheck
+
+  commits:
+    name: commits
+    # A push to main has no pull-request range to check; `ci-gate` accepts
+    # this job as skipped on that event only.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      # Commit hashes from the event, handed to the scripts through the
+      # environment and never written into them.
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      # The whole history: the range between base and head has to be read,
+      # and the replay checks out single commits of it.
+      - name: Check out the repository with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Check commit messages, test-before-code order and sign-off
+        run: >-
+          uv run --locked python -m devtools.commits check
+          --base "${BASE_SHA}" --head "${HEAD_SHA}"
+      # Runs even if the check above failed, so that one run reports both.
+      - name: Replay each test commit and the commit that follows it
+        if: ${{ !cancelled() }}
+        run: >-
+          uv run --locked python -m devtools.commits replay
+          --base "${BASE_SHA}" --head "${HEAD_SHA}"
+
+  audit:
+    name: audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Check that the lockfile matches pyproject.toml
+        run: uv lock --check
+      - name: Install the locked environment
+        run: uv sync --locked
+      - name: Look for known vulnerabilities in the locked environment
+        run: uv run --locked pip-audit
+
+  workflows:
+    name: workflows
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Install the locked environment
+        run: uv sync --locked
+      # `--offline`: zizmor goes online by itself when it finds a GitHub
+      # token in the environment. Without one, as here, the flag changes
+      # nothing; it is given so that this job and the same command on a
+      # contributor's machine, where a token may be set, run the same
+      # audits.
+      - name: Lint the workflows
+        run: uv run --locked zizmor --offline .github/workflows
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      # The whole history, so that a secret removed by a later commit is
+      # still found.
+      - name: Check out the repository with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: weightstamp
+          persist-credentials: false
+      # gitleaks (MIT) is built from source at the commit its release tag
+      # names, checked with `git ls-remote` like the actions: no download of
+      # a release binary could be verified. Its Go dependencies are fixed by
+      # the go.sum file of that commit. Dependabot does not see this pin; it
+      # is moved by hand.
+      - name: Check out gitleaks at its pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gitleaks/gitleaks
+          ref: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v8.30.1
+          path: gitleaks
+          persist-credentials: false
+      # Go itself is downloaded from go.dev and checked against the SHA-256
+      # written below before anything in the archive runs, as uv is:
+      # actions/setup-go, read at v7.1.0, checks no checksum of the archive
+      # it downloads. Go 1.27.5 was the newest release on 2026-12-13, and
+      # gitleaks's go.mod asks for 1.24.11 or later. The value is the one
+      # go.dev's list of releases gives for go1.27.5.linux-amd64.tar.gz,
+      # and the archive downloaded that day hashed to the same. Dependabot
+      # does not see this pin; the version and the checksum are moved by
+      # hand, together.
+      - name: Install Go, checked against its SHA-256
+        env:
+          GO_VERSION: "1.27.5"
+          SHA256_GO_LINUX_AMD64: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+        run: |
+          set -euo pipefail
+          archive="go${GO_VERSION}.linux-amd64.tar.gz"
+          mkdir "${RUNNER_TEMP}/go-release"
+          cd "${RUNNER_TEMP}/go-release"
+          curl --fail --silent --show-error --location --proto '=https' \
+            --output "${archive}" "https://go.dev/dl/${archive}"
+          echo "${SHA256_GO_LINUX_AMD64}  ${archive}" | sha256sum --check --strict
+          tar --extract --gzip --file "${archive}"
+          echo "${RUNNER_TEMP}/go-release/go/bin" >> "${GITHUB_PATH}"
+      # GOTOOLCHAIN=local: the go command builds with the release installed
+      # above and never fetches another one.
+      - name: Build gitleaks
+        working-directory: gitleaks
+        env:
+          GOFLAGS: -mod=readonly
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          test "$(command -v go)" = "${RUNNER_TEMP}/go-release/go/bin/go"
+          go version
+          go build -o "${RUNNER_TEMP}/gitleaks" .
+      - name: Scan the history of this branch for secrets
+        working-directory: weightstamp
+        run: >-
+          "${RUNNER_TEMP}/gitleaks" git --no-banner --redact
+          --log-opts=HEAD .
+
+  dependency-review:
+    name: dependency-review
+    # Compares the two ends of a pull request, so there is nothing for it
+    # to do on a push; `ci-gate` accepts it as skipped on that event only.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Vulnerabilities only. Licences are judged by the `licences` job,
+      # from the bill of materials and licence-policy.toml (ADR 0004), so
+      # that there is one rule and one place to read it. Every scope is
+      # named: left to its default the action fails on runtime
+      # dependencies only, and this project's are all development ones.
+      - name: Review the dependency changes
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
+          license-check: false
+
+  build:
+    name: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: false
+      - name: Build the wheel and the source distribution
+        run: uv build
+      # The development tools, the tests and the documents are not shipped.
+      - name: Check that the wheel holds the package and nothing else
+        run: |
+          uv run --locked python - <<'PY'
+          import pathlib
+          import sys
+          import zipfile
+
+          wheels = sorted(pathlib.Path("dist").glob("*.whl"))
+          if len(wheels) != 1:
+              sys.exit(f"expected one wheel in dist/, found {len(wheels)}")
+          with zipfile.ZipFile(wheels[0]) as wheel:
+              top = {name.split("/", 1)[0] for name in wheel.namelist()}
+          package = {name for name in top if name == "weightstamp"}
+          metadata = {
+              name
+              for name in top
+              if name.startswith("weightstamp-") and name.endswith(".dist-info")
+          }
+          extra = sorted(top - package - metadata)
+          print(f"{wheels[0].name}: {', '.join(sorted(top))}")
+          if extra or not package or len(metadata) != 1:
+              sys.exit(
+                  "the wheel must hold the package `weightstamp` and its "
+                  f"metadata only; unexpected: {extra or 'nothing'}"
+              )
+          PY
+
+  ci-gate:
+    name: ci-gate
+    # Always runs, so that a failed or cancelled job makes this check fail
+    # instead of leaving it skipped: GitHub counts a skipped required check
+    # as passed.
+    if: always()
+    # Every other job of this file, and a job added to it must be added
+    # here as well: the gate cannot judge a job it does not need.
+    # tests/unit/test_ci_gate.py fails if one is missing.
+    needs:
+      - lint
+      - typing
+      - architecture
+      - test
+      - licences
+      - headers
+      - wording
+      - documents
+      - commits
+      - audit
+      - workflows
+      - secrets
+      - dependency-review
+      - build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every needed job to have succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          # The jobs whose own `if` limits them to pull requests. Only
+          # these may be skipped, and only on another event.
+          PULL_REQUEST_ONLY = {"commits", "dependency-review"}
+
+          needs = json.loads(os.environ["NEEDS"])
+          on_pull_request = os.environ["EVENT_NAME"] == "pull_request"
+          missing = sorted(PULL_REQUEST_ONLY - set(needs))
+          if not needs or missing:
+              sys.exit(f"ci-gate: the list of needed jobs is wrong: {missing}")
+          rejected = []
+          for job in sorted(needs):
+              result = needs[job].get("result")
+              accepted = result == "success" or (
+                  result == "skipped"
+                  and job in PULL_REQUEST_ONLY
+                  and not on_pull_request
+              )
+              print(f"{job}: {result}{'' if accepted else '  <- not accepted'}")
+              if not accepted:
+                  rejected.append(job)
+          if rejected:
+              sys.exit(f"ci-gate: not accepted: {', '.join(rejected)}")
+          print("ci-gate: every needed job succeeded")
+          PY

@@ -7,9 +7,14 @@
 [![Python 3.12+ (target)](https://img.shields.io/badge/python-3.12%2B%20(target)-blue)](docs/plan.md)
 [![Independent audit: none](https://img.shields.io/badge/independent%20audit-none-red)](docs/assurance/limitations.md)
 [![Last commit](https://img.shields.io/github/last-commit/andreasch86/weightstamp)](https://github.com/andreasch86/weightstamp/commits/main)
+[![CI](https://github.com/andreasch86/weightstamp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/andreasch86/weightstamp/actions/workflows/ci.yml?query=branch%3Amain)
+[![CodeQL](https://github.com/andreasch86/weightstamp/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/andreasch86/weightstamp/actions/workflows/codeql.yml?query=branch%3Amain)
 
-<sub>Badges state facts only. Build, coverage and code-scanning badges will be
-added when those checks exist and report something real.</sub>
+<sub>Badges state facts only. The CI and CodeQL badges show the latest run
+of those workflows on `main`; they have nothing to report until the pull
+request that adds the workflows is merged. There is no coverage badge: the
+build fails unless every line and branch is covered, so the figure is 100 %
+or there is no build.</sub>
 
 ## What it is
 
@@ -38,12 +43,13 @@ This project builds on:
 
 ## Status
 
-**Planning. Nothing is built yet.** This repository holds the plan, the
-shared glossary, the first decision records, and a review of what the
-upstream projects have already done and planned. A five-minute quick start
-will be added here when there is something to run; `SECURITY.md`,
-`CONTRIBUTING.md` (contributions will need a Developer Certificate of Origin
-sign-off) and a code of conduct arrive with the "Foundations" milestone.
+**Foundations. Nothing signs or verifies yet.** This repository holds the
+plan, the shared glossary, the decision records, and a review of what the
+upstream projects have already done and planned. The code so far is a
+scaffold: the `weightstamp` command prints the notice above and its version
+and does nothing else. Around it are the checks that all later work has to
+pass. A five-minute quick start will be added here when there is something
+to run.
 
 ## What it will do
 
@@ -98,6 +104,22 @@ The full list is in [docs/assurance/limitations.md](docs/assurance/limitations.m
 | [docs/assurance/algorithm-status.md](docs/assurance/algorithm-status.md) | Dated review of which algorithms have no known break |
 | [docs/assurance/limitations.md](docs/assurance/limitations.md) | What the project does not do and does not claim |
 | [docs/references.md](docs/references.md) | Every standard, specification, paper and upstream source relied on |
+
+## Development
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to contribute and gives the
+command for every check. In short: [uv](https://docs.astral.sh/uv/)
+installs the locked tools with `uv sync --locked --python 3.12`, and
+`uv run --locked pytest` runs the tests, which fail below 100 % line and
+branch coverage; nothing is excluded from that figure. Contributions need
+a Developer Certificate of Origin sign-off, and AI assistance is disclosed
+in the commit. Every pull request has to pass the `ci-gate` check, and the
+project owner merges.
+
+To report a vulnerability, follow [SECURITY.md](SECURITY.md); please do not
+open a public issue. The [code of conduct](CODE_OF_CONDUCT.md) applies to
+everyone taking part. [CITATION.cff](CITATION.cff) says how to cite the
+project and the upstream work it builds on.
 
 ## Licence
 

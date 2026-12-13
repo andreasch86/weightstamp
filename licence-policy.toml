@@ -1,0 +1,264 @@
+# Copyright 2026 The weightstamp Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The licence policy (docs/decisions/0004-licensing-and-attribution-policy.md).
+#
+# Read by `python -m devtools.licences`, which checks every component of the
+# software bill of materials against it and generates
+# THIRD_PARTY_NOTICES.md. Nothing here is decided by tooling: every entry
+# records a ruling of the project owner or an inspection, with its date.
+# A change to this file is a change of policy and needs the owner's review.
+
+# The rule. A component passes if its licence is one of these; if it offers
+# a choice (`A OR B`) with at least one of these; or if every part of a
+# combination (`A AND B`) is one of these.
+allowed = ["MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"]
+
+# Plain licence names, as package metadata spells them, that mean exactly
+# one licence. Only what is unambiguous belongs here. The bill-of-materials
+# tool turns most such names into identifiers itself; what reaches the gate
+# as a plain name is what the tool would not map.
+[spellings]
+"License :: OSI Approved :: MIT License" = "MIT"
+"MIT License" = "MIT"
+
+# Plain names that do not say which licence is meant, with the identifiers
+# each may denote. Such a name is settled only by a specific identifier
+# from its list in the same component, or by a manual determination below
+# that names one of them. Alone, it fails the gate. The three below are the
+# trove classifiers that the bill-of-materials tool leaves unmapped for the
+# same reason.
+[ambiguous]
+"License :: OSI Approved :: Apache Software License" = [
+  "Apache-1.1",
+  "Apache-2.0",
+]
+"License :: OSI Approved :: BSD License" = [
+  "0BSD",
+  "BSD-1-Clause",
+  "BSD-2-Clause",
+  "BSD-2-Clause-Patent",
+  "BSD-3-Clause",
+  "BSD-3-Clause-Clear",
+  "BSD-3-Clause-LBNL",
+  "BSD-4-Clause",
+]
+"License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)" = [
+  "MPL-2.0",
+  "MPL-2.0-no-copyleft-exception",
+]
+
+# Named exceptions: packages outside the rule that the owner admitted one
+# by one. Each covers that package only; another package under the same
+# licence is not covered. `licence` is what the bill of materials said when
+# the exception was recorded: if it says anything else later, the gate
+# fails and the exception goes back to the owner (ADR 0004, rule 10).
+# `scope` is the widest use the owner admitted - `runtime` (may be installed
+# with the package) or `development` (development and tests only, never
+# distributed). It is a record: a bill of materials does not say how a
+# package is used, so the gate cannot enforce it. `ruled` is the date of the
+# owner's ruling. An exception whose package is not installed yet is
+# reported by the gate, not failed.
+
+[[exceptions]]
+name = "cffi"
+licence = "MIT-0"
+scope = "runtime"
+reason = "required by cryptography (ADR 0002)"
+ruled = 2026-12-09
+
+[[exceptions]]
+name = "typing_extensions"
+licence = "PSF-2.0"
+scope = "runtime"
+reason = "required by the upstream library and by packages in its tree; today it is installed because mypy requires it"
+ruled = 2026-12-09
+
+[[exceptions]]
+name = "certifi"
+licence = "MPL-2.0"
+scope = "runtime"
+reason = "imported by the upstream library's certificate method; a data file of CA certificates, used unmodified; today it is installed because pip-audit requires it, through requests"
+ruled = 2026-12-09
+
+[[exceptions]]
+name = "dnspython"
+licence = "ISC"
+scope = "runtime"
+reason = "arrives through the upstream library: Sigstore's Python client, sigstore-rekor-types, pydantic[email], email-validator"
+ruled = 2026-12-09
+
+[[exceptions]]
+name = "email-validator"
+licence = "Unlicense"
+scope = "runtime"
+reason = "arrives through the upstream library, by the same chain as dnspython"
+ruled = 2026-12-09
+
+[[exceptions]]
+name = "sigstore-models"
+licence = "MIT"
+scope = "runtime"
+reason = "required by the upstream library and by Sigstore's Python client; its metadata declares no licence, so it was admitted by name on the strength of its licence file (see the manual determination below)"
+ruled = 2026-12-09
+
+[[exceptions]]
+name = "hypothesis"
+licence = "MPL-2.0"
+scope = "development"
+reason = "property-based tests are required by the brief; test only, never distributed"
+ruled = 2026-12-09
+
+[[exceptions]]
+name = "pathspec"
+licence = "MPL-2.0"
+scope = "development"
+reason = "required by mypy"
+ruled = 2026-12-09
+
+[[exceptions]]
+name = "fqdn"
+licence = "MPL-2.0"
+scope = "development"
+reason = "required by the bill-of-materials tool, cyclonedx-bom, through its schema checking (jsonschema); never distributed"
+ruled = 2026-12-13
+
+[[exceptions]]
+name = "isoduration"
+licence = "ISC"
+scope = "development"
+reason = "required by the bill-of-materials tool, cyclonedx-bom, through its schema checking (jsonschema); never distributed"
+ruled = 2026-12-13
+
+[[exceptions]]
+name = "chardet"
+licence = "0BSD"
+scope = "development"
+reason = "required by the bill-of-materials tool, cyclonedx-bom; never distributed"
+ruled = 2026-12-13
+
+# The owner's ruling names this package's licence as PSF-2.0, and that is
+# what its licence file is: the wheel of release 0.7.1 carries the text
+# "PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2" and nothing else. Its
+# metadata, however, says only "PSFL", and the bill-of-materials tool
+# (cyclonedx-bom 9.0.2) reports that as the SPDX identifier Python-2.0. The
+# gate compares this entry with what the bill of materials says, so the
+# identifier recorded here is the reported one. Brought to the owner's
+# notice with the pipeline's pull request.
+[[exceptions]]
+name = "defusedxml"
+licence = "Python-2.0"
+scope = "development"
+reason = "required by the bill-of-materials tool, cyclonedx-bom, and by the vulnerability auditor, pip-audit, through a shared library (py-serializable); never distributed; admitted by the owner as PSF-2.0, reported by the bill of materials as Python-2.0"
+ruled = 2026-12-13
+
+# Manual determinations (ADR 0004, rule 4): what was inspected, the
+# conclusion and the date, for a package whose metadata gives no licence or
+# only an ambiguous name. A determination is used only while the bill of
+# materials has nothing better to say, and for an ambiguous name it must be
+# one of the identifiers that name can denote. A determination settles what
+# the licence is; whether that licence is acceptable is still decided by
+# the rule and the named exceptions above.
+#
+# A determination is the record of one inspection, so it is bound to what
+# was inspected: `version` is the release whose files were read, and
+# `declared` lists the licence entries the bill of materials gives for that
+# release, word for word (an empty list if it gives none). If the package
+# is later installed in another version, or declares anything else, the
+# gate fails and says so: read the licence file of the new release, then
+# update `version`, `declared`, `evidence` and `date` here.
+#
+# A determination also speaks for a package that the lockfile holds but the
+# bill of materials does not, because it is installed only on a platform
+# other than the one the bill of materials is written on. The gate, run
+# with `--lock uv.lock`, fails on such a package unless a determination
+# here records an inspection of the locked version (colorama, at the end).
+
+[[determinations]]
+name = "sigstore-models"
+version = "0.0.8"
+declared = []
+licence = "MIT"
+evidence = "The metadata declares no licence: no License field, no License-Expression and no licence classifier (release 0.0.6, as recorded in ADR 0004; the same in the wheel of release 0.0.8 fetched on 2026-12-09). The licence file in the wheel, licenses/LICENSE, is the MIT licence, copyright Astral Software Inc."
+date = 2026-12-09
+
+[[determinations]]
+name = "pathspec"
+version = "1.1.1"
+declared = [
+  "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)",
+]
+licence = "MPL-2.0"
+evidence = "Release 1.1.1, as locked: the metadata gives only the classifier 'License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)'. The licence file in the wheel, licenses/LICENSE, is the Mozilla Public License Version 2.0. MPL-2.0-no-copyleft-exception would require the notice of that licence's Exhibit B ('Incompatible With Secondary Licenses') on the code; apart from the licence text itself, which prints the exhibit as every copy does, no file of the installed package carries it."
+date = 2026-12-13
+
+[[determinations]]
+name = "arrow"
+version = "1.4.0"
+declared = ["License :: OSI Approved :: Apache Software License"]
+licence = "Apache-2.0"
+evidence = "Release 1.4.0, as locked: the metadata gives only the classifier 'License :: OSI Approved :: Apache Software License'. The licence file in the wheel, licenses/LICENSE, is the Apache License, Version 2.0, January 2004."
+date = 2026-12-13
+
+[[determinations]]
+name = "pip-api"
+version = "0.0.35"
+declared = ["License :: OSI Approved :: Apache Software License"]
+licence = "Apache-2.0"
+evidence = "Release 0.0.35, as locked: the metadata gives the classifier 'License :: OSI Approved :: Apache Software License' and a License field that starts 'Apache License'. The licence file in the wheel, licenses/LICENSE, is the Apache License, Version 2.0, January 2004."
+date = 2026-12-13
+
+[[determinations]]
+name = "pip-audit"
+version = "2.10.1"
+declared = ["License :: OSI Approved :: Apache Software License"]
+licence = "Apache-2.0"
+evidence = "Release 2.10.1, as locked: the metadata gives only the classifier 'License :: OSI Approved :: Apache Software License'. The licence file in the wheel, licenses/LICENSE, is the Apache License, Version 2.0, January 2004."
+date = 2026-12-13
+
+[[determinations]]
+name = "sortedcontainers"
+version = "2.4.0"
+declared = ["License :: OSI Approved :: Apache Software License"]
+licence = "Apache-2.0"
+evidence = "Release 2.4.0, as locked: the metadata gives the classifier 'License :: OSI Approved :: Apache Software License' and the License field 'Apache 2.0'. The LICENSE file in the wheel is the standard notice 'Licensed under the Apache License, Version 2.0', copyright 2014-2019 Grant Jenks."
+date = 2026-12-13
+
+[[determinations]]
+name = "grimp"
+version = "3.20"
+declared = ["License :: OSI Approved :: BSD License"]
+licence = "BSD-2-Clause"
+evidence = "Release 3.20, as locked: the metadata gives the classifier 'License :: OSI Approved :: BSD License' and the License field 'BSD 2-Clause License'. The licence file in the wheel, licenses/LICENSE, is headed 'BSD 2-Clause License', copyright 2018 David Seddon, and has two conditions."
+date = 2026-12-13
+
+[[determinations]]
+name = "import-linter"
+version = "2.17"
+declared = ["License :: OSI Approved :: BSD License"]
+licence = "BSD-2-Clause"
+evidence = "Release 2.17, as locked: the metadata gives the classifier 'License :: OSI Approved :: BSD License' and the License field 'BSD 2-Clause License'. The licence file in the wheel, licenses/LICENSE, is headed 'BSD 2-Clause License', copyright 2019 David Seddon, and has two conditions."
+date = 2026-12-13
+
+# Installed on Windows only (pytest asks for it there), so it is in uv.lock
+# and not in the bill of materials, which is written on Linux. `declared`
+# is what its metadata gives; that a bill of materials written on Windows
+# gives the same has not been tried.
+[[determinations]]
+name = "colorama"
+version = "0.4.6"
+declared = ["License :: OSI Approved :: BSD License"]
+licence = "BSD-3-Clause"
+evidence = "Release 0.4.6, as locked: the metadata gives only the classifier 'License :: OSI Approved :: BSD License'. The licence file in the wheel, licenses/LICENSE.txt, is the three-clause BSD licence (redistribution of source, redistribution in binary form, no endorsement), copyright 2010 Jonathan Hartley. Wheel fetched on 2026-12-13; its SHA-256 is the one in uv.lock."
+date = 2026-12-13

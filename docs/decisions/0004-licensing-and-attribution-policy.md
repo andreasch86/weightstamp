@@ -1,6 +1,6 @@
 ---
-status: accepted (owner's ruling of 2026-12-09); the wording of this record awaits approval with the plan
-date: 2026-12-09
+status: accepted (owner's rulings of 2026-12-09 and 2026-12-13); wording approved with the plan on 2026-12-13; rules 2, 4 and 5 amended the same day after the pipeline review, put to the owner with pull request 60 (see More information)
+date: 2026-12-13
 decision-makers: project owner
 consulted: —
 informed: —
@@ -25,8 +25,9 @@ alone: one of the likely tooling and cloud packages (78 distributions,
 resolved for Python 3.12 on 2026-12-05) and one of the runtime tree of the
 upstream library [R-MT] (34 distributions, resolved on 2026-12-09). The
 packages outside the rule were put to the owner rather than quietly
-accepted. This record states the owner's ruling of 2026-12-09, how it is
-enforced, and what it leaves to be settled.
+accepted. This record states the owner's ruling of 2026-12-09, the ruling
+of 2026-12-13 that admitted four more packages by name, how the rule is
+enforced, and what is still to be settled.
 
 ## Decision drivers
 
@@ -51,7 +52,9 @@ enforced, and what it leaves to be settled.
 
 ## Decision outcome
 
-**Option 2**, by the owner's ruling of 2026-12-09.
+**Option 2**, by the owner's ruling of 2026-12-09. The ruling of
+2026-12-13 added four exceptions under the same option; it did not widen
+the rule.
 
 ### The project's own licence
 
@@ -79,9 +82,10 @@ the file was created:
 ```
 
 It is the standard Apache header, the same form the upstream library uses.
-A CI job fails on a missing or altered header (ADR 0001). Its phrase "in
-compliance with the License" is the licence's own wording, not a claim about
-this project.
+A CI job fails on a missing or altered header in any Python or shell file
+(ADR 0001); in workflows and configuration files the header is kept by
+review. Its phrase "in compliance with the License" is the licence's own
+wording, not a claim about this project.
 
 ### Dependencies
 
@@ -91,32 +95,57 @@ this project.
 **Named exceptions.** Each covers one package only; another package under
 the same licence is not covered.
 
-| Package | Licence | Scope | Why it is needed |
-|---|---|---|---|
-| `cffi` | MIT-0 | runtime | required by `cryptography` (ADR 0002) |
-| `typing_extensions` | PSF-2.0 | runtime | required by the upstream library and by packages in its tree |
-| `certifi` | MPL-2.0 | runtime | imported by the upstream library's certificate method; a data file of CA certificates, used unmodified |
-| `dnspython` | ISC | runtime | arrives through the upstream library: Sigstore's Python client → `sigstore-rekor-types` → `pydantic[email]` → `email-validator` |
-| `email-validator` | Unlicense | runtime | the same chain |
-| `sigstore-models` | MIT licence file; licence metadata blank | runtime | required by the upstream library and by Sigstore's Python client |
-| `hypothesis` | MPL-2.0 | test only, never distributed | property-based tests are required by the brief |
-| `pathspec` | MPL-2.0 | development only | required by `mypy` |
+| Package | Licence | Scope | Why it is needed | Ruling |
+|---|---|---|---|---|
+| `cffi` | MIT-0 | runtime | required by `cryptography` (ADR 0002) | 2026-12-09 |
+| `typing_extensions` | PSF-2.0 | runtime | required by the upstream library and by packages in its tree | 2026-12-09 |
+| `certifi` | MPL-2.0 | runtime | imported by the upstream library's certificate method; a data file of CA certificates, used unmodified | 2026-12-09 |
+| `dnspython` | ISC | runtime | arrives through the upstream library: Sigstore's Python client → `sigstore-rekor-types` → `pydantic[email]` → `email-validator` | 2026-12-09 |
+| `email-validator` | Unlicense | runtime | the same chain | 2026-12-09 |
+| `sigstore-models` | MIT licence file; licence metadata blank | runtime | required by the upstream library and by Sigstore's Python client | 2026-12-09 |
+| `hypothesis` | MPL-2.0 | test only, never distributed | property-based tests are required by the brief | 2026-12-09 |
+| `pathspec` | MPL-2.0 | development only | required by `mypy` | 2026-12-09 |
+| `fqdn` | MPL-2.0 | development only, never distributed | required by the bill-of-materials tool, `cyclonedx-bom`, through the schema checking of its library (`jsonschema`) | 2026-12-13 |
+| `isoduration` | ISC | development only, never distributed | the same chain | 2026-12-13 |
+| `chardet` | 0BSD | development only, never distributed | required by `cyclonedx-bom` | 2026-12-13 |
+| `defusedxml` | PSF-2.0 | development only, never distributed | required by `cyclonedx-bom` and by the vulnerability auditor, `pip-audit`, through a shared library (`py-serializable`) | 2026-12-13 |
+
+The exceptions number twelve. The four of 2026-12-13 are what the two
+tools that were blocked needed (ADR 0001): with them `cyclonedx-bom` and
+`pip-audit` entered the lockfile, and with those the bill of materials,
+the licence gate, the generated notices and the vulnerability audit exist.
+None of the four is installed with the package or shipped in it.
 
 The wider list approved on 2026-12-06 — ISC, PSF-2.0, MIT-0 and 0BSD as
-licences, and `fqdn` by name — is withdrawn. Anything else stops the build
+licences, and `fqdn` by name — stays withdrawn: `fqdn` is now admitted
+again, but by its own ruling. Anything else stops the build
 and goes back to the owner. MPL-2.0 is file-level copyleft: using an
 unmodified MPL library places no condition on our own source files
 [R-MPL2], but it is not one of the four licences, so it is admitted only by
 name.
 
-**Found, not admitted.** These need the owner's ruling by name, or a
-replacement that needs none, before the lockfile is built:
+**What the first lockfile showed** (built on 2026-12-13, development tools
+only):
+
+* Eight of the twelve are installed today: `typing_extensions` (through
+  `mypy`), `certifi` (through `pip-audit`), `hypothesis`, `pathspec` and
+  the four of 2026-12-13. The other four — `cffi`, `dnspython`,
+  `email-validator` and `sigstore-models` — arrive with the cryptographic
+  library and the upstream library. The gate reports an exception whose
+  package is not installed; it does not fail on it.
+* `defusedxml` declares its licence only as "PSFL". The bill-of-materials
+  tool reports that as the identifier `Python-2.0`, while the licence file
+  in the package is the Python Software Foundation licence, version 2,
+  which is what the owner's ruling names. The gate compares an exception
+  with what the bill of materials says, so the exceptions file records the
+  reported identifier and says why. This is put to the owner with the pull
+  request that builds the pipeline.
+
+**Found, not admitted.** This needs the owner's ruling by name, or a
+replacement that needs none, before it is added:
 
 | Package | Licence | Wanted by |
 |---|---|---|
-| `fqdn`, `isoduration` | MPL-2.0, ISC | the bill-of-materials tool, through its schema-validation dependencies (ADR 0001) |
-| `chardet` | 0BSD | the bill-of-materials tool |
-| `defusedxml` | PSF-2.0 | the bill-of-materials tool and the vulnerability auditor, through a shared library |
 | `mldsa` | CC0-1.0 OR 0BSD | the test-only independent verifier (ADR 0002) |
 
 ### Rules
@@ -126,7 +155,13 @@ replacement that needs none, before the lockfile is built:
 2. *Fail the build.* CI generates the CycloneDX software bill of materials
    [R-CYCLONEDX] from the locked environment and checks every component
    against the rule and the exceptions file. An unknown, missing or
-   disallowed licence fails the build.
+   disallowed licence fails the build. The bill of materials describes the
+   one platform it is written on, so the gate also reads the lockfile: a
+   locked package that is not a component, because it is installed on
+   another platform only, fails the build unless a manual determination
+   (rule 4) records its licence for the locked version, and that licence
+   is then held to this rule like any other. `colorama`, which the test
+   runner needs on Windows only, is the first such package.
 3. *Dual licences.* A package offered under a choice (`A OR B`) passes if
    one choice is allowed — `cryptography`, `blake3` and `tuf` are such
    cases — and the notices record the licence relied on. Where every part
@@ -137,10 +172,15 @@ replacement that needs none, before the lockfile is built:
    a manual determination is recorded there: what was inspected, the
    conclusion and the date. `sigstore-models` is the first: release 0.0.6
    declares no licence, and the licence file in its wheel is the MIT
-   licence.
+   licence. A determination is the record of one inspection. It names the
+   version that was inspected and the licence entries its metadata gave,
+   and it settles that release with those entries only: for another
+   version, or other entries, the gate fails until the licence file has
+   been read again.
 5. *Generate attribution.* `THIRD_PARTY_NOTICES.md` (name, version, licence,
-   copyright notice) is generated from the same bill of materials; the
-   build fails if the committed file is stale.
+   and the copyright notice where the bill of materials carries one) is
+   generated from the same bill of materials; the build fails if the
+   committed file is stale.
 6. *Credit upstream prominently.* The README names and links the upstream
    library, its specification and Sigstore near the top; `NOTICE` credits
    them; `CITATION.cff` [R-CFF] lists them as the works this one builds on.
@@ -171,9 +211,10 @@ Contributions, sign-off and `Assisted-by:` trailers are ADR 0010.
 | The upstream library's test cases and test data [R-MT] | the commit pinned in ADR 0006 | Apache-2.0, copyright The Sigstore Authors | Yes — recorded for the owner's confirmation |
 | The specification's JSON schemas, test vectors and conformance suite [R-OMS], [R-OMS-CONFORMANCE] | commit `91bf841`, moved with the pin | Apache-2.0 | Yes — recorded for the owner's confirmation |
 | Sigstore's draft definition of bundle version 2, if a reference copy is kept for the drift check [R-SIGSTORE-BUNDLE-V2] | commit `755809c` | Apache-2.0 | Yes — recorded for the owner's confirmation |
-| The code of conduct's text [R-COVENANT] | version 3.0 | CC BY-SA 4.0 | **No — needs the owner's ruling**, or a link in place of a copy |
+| The code of conduct's text [R-COVENANT] | version 3.0 | CC BY-SA 4.0 | **No — and it is not copied.** `CODE_OF_CONDUCT.md` adopts the text by link (ADR 0010), so no licence question arises for it |
 
-Nothing in the first, third or last row is copied before the owner rules.
+Nothing in the first or third row is copied before the owner rules. The
+last row is not copied at all.
 
 ### Consequences
 
@@ -182,22 +223,36 @@ Nothing in the first, third or last row is copied before the owner rules.
 * Good: every departure from the owner's rule is visible, scoped to one
   package and approved by name.
 * Bad: extending the upstream library enlarges the licence surface. Five of
-  the eight exceptions arrive through its dependency tree.
-* Bad: two chosen tools cannot enter the lockfile as things stand (the table
-  above); until that is settled there is no bill of materials to gate on.
+  the twelve exceptions arrive through its dependency tree.
+* Bad: the tools that enforce this policy needed four exceptions of their
+  own before there was a bill of materials to gate on.
 * Bad: a strict gate will block a routine dependency update whenever a new
   licence appears, until the owner rules. That is the intended behaviour.
-* Bad: copyright notices are often missing from package metadata; the
-  generator falls back to the licence file and flags gaps for completion by
-  hand.
+* Bad: the generated notices name no copyright holder today. The
+  bill-of-materials tool reports no copyright notices for Python packages,
+  so every entry carries one fixed sentence that points to the licence file
+  distributed with the package. The generator does not read licence files
+  and flags nothing. Real notices need either the tool's option that
+  gathers licence texts, with the notices extracted from them, or
+  completion by hand; neither is built. This matters from the first
+  runtime dependency on, since attribution is owed for what is distributed.
+* Bad: a manual determination has to be made again whenever its package
+  moves to another version. That is the price of a record that says what
+  was actually read.
+* Bad: the notices describe the platform the bill of materials is written
+  on. A package installed on another platform only is judged by the gate
+  but is not listed in them.
 
 ### Confirmation
 
-* CI job `licences` fails on a deliberately injected disallowed licence, on
-  a package with blank metadata and no recorded determination, and on an
-  exception whose recorded licence no longer matches.
-* CI job `notices` fails when `THIRD_PARTY_NOTICES.md` is stale.
-* CI job `licence-headers` fails on a source file without the header.
+* CI job `licences` writes the bill of materials and fails on a disallowed
+  licence, on a package with blank metadata and no recorded determination,
+  on a determination made for another version or for other metadata, on a
+  locked package that neither the bill of materials nor a determination
+  covers, and on an exception whose recorded licence no longer matches;
+  the tests of the gate inject each of these.
+* The same job fails when `THIRD_PARTY_NOTICES.md` is stale.
+* CI job `headers` fails on a Python or shell file without the header.
 * Review checklist item on every pull request that changes a dependency or
   copies material.
 
@@ -212,10 +267,20 @@ Nothing in the first, third or last row is copied before the owner rules.
 
 ## More information
 
+* Amended on 2026-12-13, after the review of the pipeline, in three places
+  whose wording the owner had approved that day: rule 2 (the gate also
+  compares the lockfile with the bill of materials), rule 4 (a manual
+  determination settles one release with the metadata it had), and rule 5
+  with the consequences (what the generated notices hold, and that today
+  they name no copyright holder). The changes make the rules stricter or
+  describe the generator as it is; they are put to the owner with the pull
+  request that builds the pipeline.
 * Licence-check data: resolved with `uv` for CPython 3.12 on 2026-12-05
   (tooling and cloud packages) and 2026-12-09 (the upstream library,
-  release 1.1.1). It is regenerated from the lockfile once that exists;
-  licences are then read from the bill of materials, not from this record.
+  release 1.1.1). The lockfile was first built on 2026-12-13, with the
+  development tools only; from then on licences are read from the bill of
+  materials, not from this record, and the exceptions and manual
+  determinations are kept in `licence-policy.toml`.
 * Release 1.1.1 of the upstream library imports `certifi` and pyOpenSSL
   without declaring them; its main branch declares both. The pin is ADR 0006.
 * Related: ADR 0001 (tooling), ADR 0002 (cryptographic library), ADR 0006

@@ -5,7 +5,7 @@ quantum-resistant signing and verification for machine-learning model
 artefacts, built as an extension of the OpenSSF model-signing library. The
 aim is to help the community and to offer the work upstream.
 
-**Status:** awaiting your approval · **Brief replaced, upstream reviewed and
+**Status:** approved 2026-12-13 · **Brief replaced, upstream reviewed and
 rulings recorded:** 2026-12-09 · **Earlier research and rulings:** 2026-12-05
 and 2026-12-06
 
@@ -13,18 +13,23 @@ and 2026-12-06
 decision records [0001](decisions/0001-language-and-tooling.md),
 [0002](decisions/0002-cryptographic-library.md),
 [0003](decisions/0003-hybrid-signatures.md),
-[0004](decisions/0004-licensing-and-attribution-policy.md) ·
+[0004](decisions/0004-licensing-and-attribution-policy.md),
+[0009](decisions/0009-coverage-policy.md),
+[0010](decisions/0010-contribution-policy.md) ·
 [upstream review](upstream/review-2026-12-09.md) ·
 draft proposal (delivered to you as a file; not published) ·
 [algorithm status](assurance/algorithm-status.md) ·
 [limitations](assurance/limitations.md) · [references](references.md)
 
-This plan replaces the one written for the earlier brief. Nothing below is
-built yet. Your first task, the upstream review, is done (section 2). Per
-your order of work I now stop until you approve this plan, the glossary and
-the first decision records. You created the public repository on 2026-12-09
-and asked for the documents to be committed to `main`; section 9 records
-what was pushed.
+This plan replaces the one written for the earlier brief. Your first task,
+the upstream review, is done (section 2). You created the public repository
+on 2026-12-09 and asked for the documents to be committed to `main`;
+section 9 records what was pushed. On 2026-12-13 you approved this plan,
+the glossary and decision records 0001 to 0004, and asked for the pipeline
+and the board, the next step in your order of work. The first pull request
+brings them: the package scaffold, the quality gates, the workflows, the
+community files and the board script (section 10 marks its items). No
+signing or verification code exists yet.
 
 `weightstamp` is an independent project that extends and credits the OpenSSF
 model-signing library. It is not an OpenSSF or Sigstore project, and neither
@@ -79,6 +84,8 @@ project, and I will not do so.
 | 2026-12-09 | **How the hybrid is realised:** two separate single-signature files over the same model — one ordinary ECDSA P-384 signature in today's upstream format, which stock upstream tools can verify, and one ML-DSA-87 signature. Verification checks every signature present; policy can require both. In addition, the RFC 10073 composite combiner is permitted only as a clearly separate experiment: not the default, off unless explicitly enabled, never proposed upstream, labelled experimental everywhere. |
 | 2026-12-09 | **Licences:** the rule stays MIT, BSD-2-Clause, BSD-3-Clause and Apache-2.0. Admitted by name only: `cffi` (MIT-0), `typing_extensions` (PSF-2.0), `certifi` (MPL-2.0), `dnspython` (ISC), `email-validator` (Unlicense), `hypothesis` (MPL-2.0), `pathspec` (MPL-2.0) and `sigstore-models` (MIT licence file, blank metadata). The wider list approved on 2026-12-06 is withdrawn. Anything else — including `fqdn` or any other tool dependency that turns up when the lockfile is built — stops the build and comes back to you. |
 | 2026-12-09 | **Sign-off and merging:** you review and merge every pull request, and the merge carries your own Developer Certificate of Origin sign-off. Commits written with AI assistance carry an `Assisted-by:` trailer. The AI assistant never adds `Signed-off-by`. |
+| 2026-12-13 | **Four more licence exceptions, by name:** `fqdn` (MPL-2.0), `isoduration` (ISC), `chardet` (0BSD) and `defusedxml` (PSF-2.0), for development only and never distributed, so that the bill-of-materials tool and the vulnerability auditor may enter the lockfile. The named exceptions now number twelve (ADR 0004). Anything else still stops the build and comes back to you. |
+| 2026-12-13 | **Board upkeep:** you keep the Projects board current by re-running the board script at each milestone report. No token is stored and no workflow touches the board. |
 
 **Rulings still to come**, each brought to you before the work it governs:
 
@@ -86,8 +93,9 @@ project, and I will not do so.
 |---|---|---|
 | Hash function | ADR 0005, before any signing code | Upstream fixes SHA-256 for the model's root digest and for the signing input of bundle version 2, which caps collision strength below the level ML-DSA-87 is designed for. Changing it on our own would be a new format (hard rule 2). I expect to recommend following upstream, stating the cap as a limitation and raising it there. |
 | Licence terms of copied material | ADR 0004, before anything is copied | NIST's test vectors carry NIST's own notice, and vectors printed in RFCs the IETF Trust's terms; neither is one of the four licences. Upstream's test cases and the specification's schemas and test suite are Apache-2.0; copying them in is recorded for your confirmation. The Contributor Covenant's text is offered under CC BY-SA 4.0, also outside the four: either you admit it by name, or `CODE_OF_CONDUCT.md` links to it instead of copying it. |
-| Two structural coverage exclusions | ADR 0009, milestone Foundations | Function bodies that are a bare `...`, and `if TYPE_CHECKING:` import blocks. |
-| Any further dependency licence | When the lockfile is built, milestone Foundations | Five are already in sight (ADR 0004): `fqdn` (MPL-2.0), `isoduration` (ISC), `chardet` (0BSD) and `defusedxml` (PSF-2.0), which the bill-of-materials tool brings in (`defusedxml` also comes with the vulnerability auditor), and `mldsa` (CC0-1.0 or 0BSD), the test-only independent verifier. Each is replaced by something that needs no exception, or brought to you by name. Until the first four are settled those two tools cannot enter the lockfile, so there is no bill of materials, and with it no licence gate, no generated notices and no vulnerability audit. |
+| Contribution policy | ADR 0010, with the first pull request | The record turns your ruling of 2026-12-09 on sign-off and merging into rules the build checks, and adds the merge method, the repository settings and the code of conduct adopted by link. It is proposed; merging that pull request approves it. |
+| The licence identifier of `defusedxml` | ADR 0004, with the first pull request | Your ruling of 2026-12-13 names its licence as PSF-2.0, which is what its licence file is. Its metadata says only "PSFL", which the bill-of-materials tool reports as `Python-2.0`, so that is the identifier the exceptions file has to record. Confirm that the exception stands as recorded. |
+| Any further dependency licence | As each arises | One is in sight (ADR 0004): `mldsa` (CC0-1.0 or 0BSD), the test-only independent verifier. It is replaced by something that needs no exception, or brought to you by name. The four packages that the bill-of-materials tool and the vulnerability auditor needed were settled on 2026-12-13 (table above). |
 
 **Smaller defaults I will apply unless you object:**
 
@@ -95,7 +103,7 @@ project, and I will not do so.
 |---|---|
 | A small fourth command, `keygen`, for local-file keys | A five-minute quick start needs keys. The alternative is documented `openssl` commands (OpenSSL 3.5 or later). |
 | Intel macOS and 32-bit Windows are unsupported | The cryptographic library no longer ships wheels for them. |
-| `CITATION.cff` names you by GitHub handle | Until you give me the name you want published. |
+| `CITATION.cff` names The weightstamp Authors, the copyright holder, and no person | No personal name or address is published until you give me the one you want. |
 | The "Cloud keys" milestone needs a Google Cloud project from you | Two software-protected keys (about US$0.12 a month at the published rate) and permission for a workload-identity link from GitHub Actions. |
 | The upstream library is pinned to a known-good commit, or to its next release | Its last release is over a year old, and a maintainer is reported as saying a new one is needed to carry the proper dependencies. The pin is recorded in ADR 0006. |
 | The public repository starts from one new first commit; the earlier local history is not published | The local history was written for the earlier brief (section 9). The alternative is to publish it as it is. |
@@ -143,10 +151,10 @@ written. The conflicts:
 | 2 — hybrid signatures and the format | They do not fit: a bundle carries exactly one signature, and Sigstore has declined hybrid signatures inside a bundle [R-SIGSTORE-BUNDLE], [R-SIGSTORE-PQC] | **Ruling.** Two separate signature files plus a verifier policy that requires both. The gap — no upstream verification policy or file layout for two signatures — is documented in ADR 0003 and ADR 0006 and raised in the draft proposal (its question 4) |
 | 2 — "extend the library" | The library has no public extension point for a signer, and its last release is over a year old | A separate package that depends on upstream; new code written as upstream-shaped pieces, each small enough to offer as one pull request (section 6); the dependency pinned (ADR 0006) |
 | 2 — "its signature format" | Post-quantum signatures belong in bundle version 2, an unreleased draft marked unstable [R-SIGSTORE-BUNDLE-V2] | Follow the draft exactly; label that path experimental; keep it behind a port; re-synchronise when the draft changes (section 9) |
-| Licensing — MIT, BSD and Apache 2.0 only | Eight packages that the brief, the tooling or the upstream library require fall outside those licences | **Ruling.** Eight exceptions admitted by name (ADR 0004); anything else stops the build |
+| Licensing — MIT, BSD and Apache 2.0 only | Twelve packages that the brief, the tooling or the upstream library require fall outside those licences | **Ruling.** Twelve exceptions admitted by name, eight on 2026-12-09 and four more on 2026-12-13 (ADR 0004); anything else stops the build |
 | Testing — official NIST known-answer vectors | The library signs only with fresh randomness, so NIST's signature-*generation* vectors cannot be reproduced byte for byte | Run the official key-generation and verification vectors; use the generation vectors as verification cases; evidence signing by round trips and an independent verifier. Stated in the limitations |
 | GitHub — create the public repository with `gh` | GitHub refused the request from this session, and the session may only create private repositories | You create the empty public repository; I do everything after that (section 9) |
-| GitHub — Projects board | Needs a token with the `project` scope, which this session does not have [R-GH-PROJECTS], so I can neither create the board nor keep it current (order of work, step 4) | I prepare a one-command script; you run it, and you choose how the board is kept current (section 9) |
+| GitHub — Projects board | Needs a token with the `project` scope, which this session does not have [R-GH-PROJECTS], so I can neither create the board nor keep it current (order of work, step 4) | **Ruling (2026-12-13).** I prepare a one-command script; you run it once to create the board and again at each milestone report to bring it up to date (section 9) |
 | Contributions — sign-off | A sign-off is a personal declaration under the Developer Certificate of Origin [R-DCO]; an AI assistant cannot make one, and most commits here are written with AI assistance | **Ruling.** You review and merge every pull request and the merge carries your sign-off; AI-assisted commits carry `Assisted-by:`; the assistant never adds `Signed-off-by` (ADR 0010) |
 | Standards mapping — CNSA 2.0 | CNSA 2.0 names ML-DSA-87 with no hybrid, and SHA-384 or SHA-512 for hashing; the default here is a hybrid and upstream's formats use SHA-256 [R-CNSA2-PKIX] | The mapping records alignment of algorithm choice only — the post-quantum signature uses the parameter set the scheme names — and says plainly what falls outside it. Never a claim of compliance |
 
@@ -264,11 +272,13 @@ at that commit and pass at the next. Its record goes into the evidence pack.
 | End-to-end | The README quick start is executed in CI, verbatim |
 | Live cloud keys (opt-in) | Real Cloud KMS keys, run on demand and before release |
 
-Coverage: 100 % line and branch, enforced in CI; `# pragma: no cover` has no
-effect, and the experimental module is held to the same gate. Two structural
-exclusions are proposed from the start and need your approval in ADR 0009:
-function bodies that are a bare `...`, and `if TYPE_CHECKING:` import
-blocks. Any further exclusion needs a decision record of its own.
+Coverage: 100 % line and branch over the package and the development
+tools, enforced in CI, with no exclusions of any kind; `# pragma: no cover`
+has no effect, and the experimental module is held to the same gate. The
+two structural exclusions first proposed here — function bodies that are a
+bare `...`, and `if TYPE_CHECKING:` import blocks — were not taken: the
+code is written so that neither is needed (ADR 0009). Any exclusion needs a
+decision record of its own and your ruling.
 
 ## 8. Documentation and evidence pack
 
@@ -284,19 +294,20 @@ blocks. Any further exclusion needs a decision record of its own.
 | `LICENSE`, `NOTICE` | Apache 2.0. The notice names The weightstamp Authors and credits upstream. Every source file carries a licence header naming The weightstamp Authors (text in ADR 0004), checked in CI |
 | `SECURITY.md` | How to report a vulnerability privately (proposed: GitHub's private vulnerability reporting, so that no e-mail address need be published); best-effort response; no guaranteed response times |
 | `CONTRIBUTING.md` | Sign-off required from every contributor [R-DCO]; the test-first protocol; `Assisted-by:` trailers (ADR 0010) |
-| `CODE_OF_CONDUCT.md` | Contributor Covenant [R-COVENANT], copied only after your ruling on its licence (CC BY-SA 4.0), otherwise adopted by link (ADR 0004, ADR 0010) |
+| `CODE_OF_CONDUCT.md` | Contributor Covenant 3.0 [R-COVENANT], adopted by link and not copied, so that no ruling on its licence (CC BY-SA 4.0) is needed (ADR 0004, ADR 0010) |
 | `CITATION.cff` | How to cite the project; credits the upstream library prominently |
-| `THIRD_PARTY_NOTICES.md` | Generated from the software bill of materials: name, version, licence, copyright notice |
+| `THIRD_PARTY_NOTICES.md` | Generated from the software bill of materials: name, version, licence, and the copyright notice where the bill of materials carries one. Today it carries none, so every entry points to the package's own licence file instead (ADR 0004) |
 
 Every decision record is written before the code it governs and cites
 entries in `references.md` (standard, version, date, link). Wording rule
 throughout: "designed to align with" for standards, "compatible with" for
 other projects — never certified, validated, audited or compliant, and
-nothing that implies endorsement by upstream; a CI job fails on those words
-and their noun forms outside a disclaimer or an allow-listed technical use
-(ADR 0001). The standards mapping covers FIPS 204, NIST IR 8547,
-CNSA 2.0, the UK NCSC migration timelines, SLSA and the NIST AI Risk
-Management Framework, each entry dated and tied to a test or document.
+nothing that implies endorsement by upstream; a CI job fails on those words,
+and on a few more of the same kind, wherever they appear outside a
+disclaimer that is listed word for word (ADR 0001). The standards mapping
+covers FIPS 204, NIST IR 8547, CNSA 2.0, the UK NCSC migration timelines,
+SLSA and the NIST AI Risk Management Framework, each entry dated and tied
+to a test or document.
 
 **Attribution and licensing** (ADR 0004). A dependency's licence is checked
 before it is added; a CI gate fails on anything outside the four licences
@@ -346,13 +357,16 @@ pull request only, the single `ci-gate` check is required, and you merge.
 Settings that need your own hand are listed in the first pull request.
 
 **Projects board.** I cannot create or edit a board from this session.
-I will commit `tools/github/create-board.sh`; you run it once
-(`gh auth refresh -s project` first). It creates the board with the fields
-Status, Priority and Workstream (Build, Assurance, Upstream, Outreach) and
-adds every issue. To keep it current you either store a `project`-scoped
-token as a repository secret, so that a small workflow adds each new issue
-and sets its fields from its labels, or re-run the script at each milestone
-report. Until you choose, the board is not updated as work lands.
+The first pull request brings `tools/github/create-board.sh`; you run it
+(`gh auth refresh -s project` first). It finds or creates the board, makes
+sure the fields Priority and Workstream (Build, Assurance, Upstream,
+Outreach) exist beside the built-in Status, adds every issue, and sets the
+three fields from each issue's labels and state. Running it again repeats
+nothing already done. On 2026-12-13 you ruled that the board is kept
+current by re-running the script at each milestone report: no token is
+stored and no workflow touches the board, so between reports the board can
+lag behind the issues. The script could not be run against GitHub from
+this session; its first run is yours, and it has a `--dry-run` for that.
 
 **Workflows**, with every action pinned to a commit hash:
 
@@ -363,6 +377,14 @@ report. Until you choose, the board is not updated as work lands.
 | Scheduled | nightly randomised property tests · monthly algorithm-status review · upstream-drift check, which re-fetches the bundle version 2 draft and the upstream library and reports any change |
 | On demand | opt-in live cloud-key tests · release, signed with the tool itself (ADR 0011) |
 | Dependency updates | Dependabot for `uv`, Actions and hooks |
+
+The first pull request builds these workflows except four jobs, which wait
+for the decision records they depend on and are not present as empty jobs:
+the compatibility tests and the upstream-drift check (ADR 0006), the live
+cloud-key tests (ADR 0007) and the release (ADR 0011). Of the bills of
+materials, the software one is written now; the cryptographic one belongs
+to the "Evidence pack" milestone. ADR 0001 lists every job, built and
+waiting.
 
 **The sign-off check** cannot simply demand `Signed-off-by` on every commit,
 because I never add one and your sign-off arrives only with the merge. It
@@ -388,23 +410,27 @@ draft is handed to you as a file, not pushed or pasted into the issue; the
 documentation site is built in CI, but only you switch on GitHub Pages and
 merge or post a draft.
 
+Items marked **first pull request** are in the pull request that builds the
+pipeline (branch `claude/foundations-pipeline`, 2026-12-13). They are done
+when you have merged it.
+
 | Milestone | Stream | Item |
 |---|---|---|
 | **Upstream review** | U | Upstream review report and draft proposal — done |
 | | U | You re-read at source the positions relayed from issue #595 and pull request #596, before you post anything upstream; the review as pushed carries them only as paraphrase marked "as relayed" |
 | | U | You rewrite the proposal in your own words and post it on issue #595 |
 | | U | You ask for a slot at the Model Signing meeting (every fourth Wednesday, 16:00 UTC; date to be checked on the OpenSSF calendar) |
-| **Foundations** | A | ADRs 0001–0004, glossary, references, algorithm status and limitations merged |
+| **Foundations** | A | ADRs 0001–0004, glossary, references, algorithm status and limitations merged — on `main` since 2026-12-09; the plan, the glossary and the four records approved 2026-12-13 |
 | | A | ADR 0006 relationship to the upstream format (the pin, the gaps, the provisional file layout) — before the upstream library enters the lockfile |
-| | A | ADR 0009 coverage policy (your ruling on the two exclusions), before the coverage gate is configured; ADR 0010 contribution policy, before `CONTRIBUTING.md` and the sign-off check |
-| | B | Repository scaffold, packaging, typed empty package, `--version`, the rule-5 notice in `--help` |
-| | A | `LICENSE`, `NOTICE`, licence headers and their check; `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CITATION.cff` |
-| | B | CI: lint, typing, import contracts, tests with the coverage gate |
-| | A | CI: licence gate, generated `THIRD_PARTY_NOTICES.md`, software bill of materials; canary tests proving each gate fails when it should |
-| | A | CI: CodeQL, dependency review, secret scanning, vulnerability audit, workflow lint, wording check, sign-off check, documentation check |
-| | A | CI: conventional-commit check and red-before-green job; scheduled algorithm-status review and upstream-drift check |
-| | B | Dependabot; hooks; pull-request and issue templates; branch protection; labels, milestones and issues |
-| | B | Board script, and your choice of how the board is kept current |
+| | A | ADR 0009 coverage policy (your ruling on the two exclusions), before the coverage gate is configured; ADR 0010 contribution policy, before `CONTRIBUTING.md` and the sign-off check — **first pull request**: ADR 0009 takes no exclusion, so no ruling was needed; ADR 0010 is proposed, for your approval with that pull request |
+| | B | Repository scaffold, packaging, typed empty package, `--version`, the rule-5 notice in `--help` — **first pull request** |
+| | A | `LICENSE`, `NOTICE`, licence headers and their check; `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `CITATION.cff` — **first pull request** (`LICENSE` and `NOTICE` on `main` since 2026-12-09) |
+| | B | CI: lint, typing, import contracts, tests with the coverage gate — **first pull request** |
+| | A | CI: licence gate, generated `THIRD_PARTY_NOTICES.md`, software bill of materials; canary tests proving each gate fails when it should — **first pull request**, except the canaries for the import contracts and for typing, which are still to be written (ADR 0001) |
+| | A | CI: CodeQL, dependency review, secret scanning, vulnerability audit, workflow lint, wording check, sign-off check, documentation check — **first pull request** |
+| | A | CI: conventional-commit check and red-before-green job; scheduled algorithm-status review and upstream-drift check — **first pull request**, except the upstream-drift check, which waits for ADR 0006 |
+| | B | Dependabot; hooks; pull-request and issue templates; branch protection; labels, milestones and issues — **first pull request**: Dependabot, the hooks and the templates; branch protection is a setting you apply, listed in that pull request; labels, milestones and issues are made on GitHub, not in a pull request |
+| | B | Board script, and your choice of how the board is kept current — **first pull request**: the script; you chose on 2026-12-13 to re-run it at each milestone report |
 | | A | System-context and container diagrams |
 | | B | Walking skeleton: one command through every layer, upstream adapter included |
 | **Sign and verify** | A | ADR 0005 hash function (your ruling), ADR 0007 key provider design, ADR 0008 crypto-agility policy, ADR 0012 provenance format — each before its code |
@@ -461,10 +487,9 @@ merge or post a draft.
   history survives and the merge carries your sign-off.
 * Conventional commits. Commits written with AI assistance carry an
   `Assisted-by:` trailer; I never add `Signed-off-by`. The evidence pack is
-  updated as work lands, not at the end. The board is updated as work lands
-  only once you have chosen how (section 9: a `project`-scoped token for a
-  small workflow, or re-running the script at each milestone report); until
-  then it is not.
+  updated as work lands, not at the end. The board is brought up to date at
+  each milestone report, when you re-run the board script (your ruling of
+  2026-12-13, section 9); between reports it can lag behind the issues.
 * I post nothing on other projects. If a hard rule cannot be met I stop and
   ask, as in sections 3 and 5.
 
@@ -480,4 +505,4 @@ merge or post a draft.
 | Upstream's policy on AI assistance [R-SIGSTORE-AI-POLICY] | Anything bound upstream is in your own words, discloses the assistance, starts with an issue, stays under 1,000 lines per pull request and carries only your sign-off; this repository is not promoted there, and the AI-drafted proposal notes stay out of the public repository until you have posted your own text (section 9). The policy says a breach may mean immediate closure |
 | The standing of an algorithm changes | Suites are data: the default can move by changing policy, not code; monthly review and named triggers ([algorithm status](assurance/algorithm-status.md)) |
 | No independent review of this project or of the algorithm status review, and no published audit found of the ML-DSA code in the cryptographic library | Said plainly in the notice and the limitations; no claim otherwise; a human review is requested in the Evidence pack milestone |
-| The repository uses SHA-256 object names, which some tools may not yet support | Checked for each tool when the pipeline is built in "Foundations"; reported to you if any cannot work |
+| The repository uses SHA-256 object names, which some tools may not yet support | Checked on 2026-12-13 for what runs outside GitHub: Git and uv work with it, the commit checks are tested against repositories in both object formats, and gitleaks scanned this repository's history. The GitHub Actions the workflows use — checkout, CodeQL, dependency review — could not be tried from the session that wrote them; the first pull request is their test, and any that cannot work is reported to you |
