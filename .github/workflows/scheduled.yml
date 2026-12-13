@@ -21,6 +21,13 @@
 #   (docs/assurance/algorithm-status.md).
 #
 # Either job can also be started by hand from the Actions tab.
+#
+# GitHub switches the timetable of a workflow off when a public repository
+# has seen no activity for 60 days. Both jobs then stop, at the very time
+# nobody is looking, until someone presses "Enable workflow" on this
+# workflow's page under the Actions tab. The monthly issue is a reminder
+# only: the review is due every month whether or not the reminder arrives
+# (docs/assurance/algorithm-status.md).
 
 name: Scheduled
 
@@ -44,20 +51,20 @@ on:
 permissions:
   contents: read
 
-# One run of each job at a time, and a run in progress is never cancelled:
-# two overlapping runs of `algorithm-status` could each find no open issue
-# and each open one.
-concurrency:
-  group: scheduled-${{ github.event.schedule || inputs.job }}
-  cancel-in-progress: false
+# Each job has a concurrency group of its own, below: one run of a job at a
+# time, whether the timetable or a person started it, and a run in progress
+# is never cancelled. Two overlapping runs of `algorithm-status` could each
+# find no open issue and each open one.
 
 defaults:
   run:
     shell: bash
 
 env:
-  # The uv release that pyproject.toml requires and that wrote uv.lock.
+  # The uv release that pyproject.toml requires and that wrote uv.lock, and
+  # the SHA-256 of its archive for this runner, as in ci.yml.
   UV_VERSION: "0.13.15"
+  SHA256_UV_LINUX_X86_64: "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"
   PYTHON_VERSION: "3.12"
 
 jobs:
@@ -69,6 +76,9 @@ jobs:
       inputs.job == 'property-nightly')
     runs-on: ubuntu-26.04
     timeout-minutes: 60
+    concurrency:
+      group: scheduled-property-nightly
+      cancel-in-progress: false
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,6 +88,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
@@ -97,6 +109,9 @@ jobs:
       inputs.job == 'algorithm-status')
     runs-on: ubuntu-26.04
     timeout-minutes: 5
+    concurrency:
+      group: scheduled-algorithm-status
+      cancel-in-progress: false
     # The job checks out no code and uses only the token that GitHub gives
     # every run.
     permissions:
@@ -109,12 +124,11 @@ jobs:
           ISSUE_TITLE: Algorithm status review due
         run: |
           set -euo pipefail
-          # Open issues whose title matches, narrowed by the search and
-          # then compared exactly.
+          # Every open issue is listed and the titles are compared exactly.
+          # No `--search`: that would ask GitHub's search index, which can
+          # lag behind an issue opened a moment ago.
           already_open="$(
-            gh issue list --state open --limit 100 \
-              --search "\"${ISSUE_TITLE}\" in:title" \
-              --json number,title \
+            gh issue list --state open --limit 1000 --json title \
               --jq 'map(select(.title == "Algorithm status review due")) | length'
           )"
           if [[ ! "${already_open}" =~ ^[0-9]+$ ]]; then

@@ -17,7 +17,18 @@
 #
 # * `cooldown` holds a new release back for seven days before a version
 #   update proposes it, the same span as `exclude-newer` in pyproject.toml.
-#   It does not delay security updates.
+#   Dependabot's cooldown does not delay its security updates. uv's
+#   `exclude-newer` does: uv locks no release younger than seven days for
+#   anyone, so a security update of a Python package that young fails here
+#   until the package is named under `exclude-newer-package` in
+#   pyproject.toml (CONTRIBUTING.md, "New releases, and security fixes").
+# * The `uv` entry may produce nothing for now. Dependabot runs a uv of its
+#   own; on 2026-12-13 its source pinned uv 0.13.7, and pyproject.toml
+#   requires 0.13.15 or a later 0.13 release, which that uv refuses to
+#   work under. Read from Dependabot's source, not seen in a run: its first
+#   run on this repository will show. Until its uv is inside the required
+#   range, the Python tools are updated by hand, and whether to widen the
+#   range instead is the owner's decision.
 # * The prefixes make each subject a Conventional Commit, which the
 #   `commits` job requires. Commits by Dependabot are exempt from the
 #   sign-off rule (ADR 0010).

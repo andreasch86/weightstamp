@@ -19,6 +19,8 @@
 # Rules for this file:
 # * every action is pinned to a full commit hash, with its version in a
 #   comment; each hash was checked against its tag with `git ls-remote`;
+# * uv itself is pinned by version and by the SHA-256 of its release
+#   archive, and no archive is accepted without one (`require-checksums`);
 # * the token is read-only, no secret is used, and nothing a contributor
 #   controls is written into a script: such values pass through `env`;
 # * every command is the one CONTRIBUTING.md gives for running the gate
@@ -35,10 +37,12 @@ on:
 permissions:
   contents: read
 
-# A new push to a pull request cancels the run it supersedes. Runs on main
-# are never cancelled.
+# A new push to a pull request cancels the run it supersedes. A push to
+# main gets a group of its own, named after its commit: runs on main are
+# never cancelled, and none waits behind another, where GitHub would drop
+# it as soon as a third arrived.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -48,6 +52,17 @@ defaults:
 env:
   # The uv release that pyproject.toml requires and that wrote uv.lock.
   UV_VERSION: "0.13.15"
+  # The SHA-256 of that release's archive for each kind of runner used
+  # here: uv-x86_64-unknown-linux-gnu.tar.gz, uv-aarch64-apple-darwin.tar.gz
+  # and uv-x86_64-pc-windows-msvc.zip. Read on 2026-12-13 from the `.sha256`
+  # files of the release on GitHub; Astral's mirror and its list of versions
+  # give the same values. setup-uv knows no checksum of its own for a
+  # release newer than itself and would otherwise take one from the place
+  # the archive comes from. To move to another uv release, change the
+  # version above and in pyproject.toml, and these three values with it.
+  SHA256_UV_LINUX_X86_64: "0bfe1e1319fcf977189b2cae1e39de6525f9412714a580b5c6d209d03e7dceab"
+  SHA256_UV_MACOS_ARM64: "fd5de59c5e2bb987ee79ecfc4176973a0ad0befa8a8833e2dbf09a17678a6c21"
+  SHA256_UV_WINDOWS_X86_64: "acd56d3aa1f34368c52f7f5d3230abdf3e17f43247c396c0096821f5219b5c6c"
   # The floor of `requires-python`; the `test` job also runs on a newer one.
   PYTHON_VERSION: "3.12"
 
@@ -65,6 +80,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
@@ -87,6 +104,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
@@ -107,6 +126,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
@@ -146,6 +167,12 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          # The archive differs with the runner, and so does its checksum.
+          checksum: >-
+            ${{ runner.os == 'Linux' && env.SHA256_UV_LINUX_X86_64
+            || runner.os == 'macOS' && env.SHA256_UV_MACOS_ARM64
+            || env.SHA256_UV_WINDOWS_X86_64 }}
+          require-checksums: true
           python-version: ${{ matrix.python }}
           enable-cache: false
       - name: Install the locked environment
@@ -168,6 +195,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
@@ -177,10 +206,13 @@ jobs:
           uv run --locked cyclonedx-py environment
           --pyproject pyproject.toml --sv 1.7 --of JSON
           --output-reproducible -o sbom.cdx.json
+      # The bill of materials lists what is installed on this runner. The
+      # lockfile also holds packages for other platforms; `--lock` fails
+      # the job on any of those that licence-policy.toml has not judged.
       - name: Check every licence against the policy
         run: >-
           uv run --locked python -m devtools.licences check sbom.cdx.json
-          --policy licence-policy.toml
+          --policy licence-policy.toml --lock uv.lock
       - name: Check that the third-party notices are current
         run: >-
           uv run --locked python -m devtools.licences notices sbom.cdx.json
@@ -208,6 +240,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
@@ -228,6 +262,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
@@ -248,6 +284,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
@@ -279,6 +317,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
@@ -307,6 +347,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Check that the lockfile matches pyproject.toml
@@ -329,12 +371,19 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Install the locked environment
         run: uv sync --locked
+      # `--offline`: zizmor goes online by itself when it finds a GitHub
+      # token in the environment. Without one, as here, the flag changes
+      # nothing; it is given so that this job and the same command on a
+      # contributor's machine, where a token may be set, run the same
+      # audits.
       - name: Lint the workflows
-        run: uv run --locked zizmor .github/workflows
+        run: uv run --locked zizmor --offline .github/workflows
 
   secrets:
     name: secrets
@@ -391,11 +440,14 @@ jobs:
           persist-credentials: false
       # Vulnerabilities only. Licences are judged by the `licences` job,
       # from the bill of materials and licence-policy.toml (ADR 0004), so
-      # that there is one rule and one place to read it.
+      # that there is one rule and one place to read it. Every scope is
+      # named: left to its default the action fails on runtime
+      # dependencies only, and this project's are all development ones.
       - name: Review the dependency changes
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: low
+          fail-on-scopes: runtime, development, unknown
           license-check: false
 
   build:
@@ -411,6 +463,8 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.SHA256_UV_LINUX_X86_64 }}
+          require-checksums: true
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: false
       - name: Build the wheel and the source distribution
@@ -449,6 +503,9 @@ jobs:
     # instead of leaving it skipped: GitHub counts a skipped required check
     # as passed.
     if: always()
+    # Every other job of this file, and a job added to it must be added
+    # here as well: the gate cannot judge a job it does not need.
+    # tests/unit/test_ci_gate.py fails if one is missing.
     needs:
       - lint
       - typing

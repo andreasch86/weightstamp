@@ -19,6 +19,9 @@
 # for word, through the locked environment, so a hook and its CI job cannot
 # disagree. They need only Git and uv (the version pyproject.toml requires).
 #
+# The hook runner itself is not one of the locked tools: bring prek or
+# pre-commit from your own tooling (`uv tool install prek`, for one).
+#
 # Install with `prek install` (or `pre-commit install`). That sets up:
 #   * before each commit: the quick checks;
 #   * on each commit message: the Conventional Commits format;
@@ -93,7 +96,7 @@ repos:
 
       - id: workflows
         name: workflow lint (zizmor)
-        entry: uv run --locked zizmor .github/workflows
+        entry: uv run --locked zizmor --offline .github/workflows
         language: system
         pass_filenames: false
         files: ^\.github/workflows/
@@ -119,10 +122,12 @@ repos:
         stages: [pre-push]
 
       # The three licence hooks run in this order and share sbom.cdx.json.
-      # The bill of materials describes the environment it is made in, and
-      # one dependency (colorama) is installed only on Windows, so the
-      # notices check can differ there from the committed file, which CI
-      # generates on Linux.
+      # The bill of materials describes the environment it is made in. One
+      # dependency (colorama) is installed only on Windows; the licence
+      # gate judges it everywhere, through the lockfile and its record in
+      # licence-policy.toml, but the notices list what is installed, so
+      # the notices check differs on Windows from the committed file,
+      # which CI generates on Linux.
       - id: bill-of-materials
         name: bill of materials (cyclonedx-py)
         entry: >-
@@ -138,7 +143,7 @@ repos:
         name: licence gate
         entry: >-
           uv run --locked python -m devtools.licences check sbom.cdx.json
-          --policy licence-policy.toml
+          --policy licence-policy.toml --lock uv.lock
         language: system
         pass_filenames: false
         files: ^(pyproject\.toml|uv\.lock|licence-policy\.toml|THIRD_PARTY_NOTICES\.md)$
