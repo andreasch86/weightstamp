@@ -16,7 +16,10 @@
 
 Tracked text files must not use the words in ``FORBIDDEN_WORDS``: each one
 claims an outside assessment, or an absolute property, that this project
-does not have. Matching ignores case and takes whole words only.
+does not have. Matching ignores case and takes whole words only: a word
+run together with other letters or digits is not a use. An underscore is
+not a letter here, so ``_word_``, which Markdown shows as emphasis, and an
+identifier such as ``is_word`` are both uses.
 
 A use is excused only if ``wording-allow.toml`` lists it: the path (or a
 glob pattern over paths) and the exact sentence or line fragment around the
@@ -71,10 +74,13 @@ SUFFIXES: Final = (
 
 ALLOW_FILE: Final = "wording-allow.toml"
 
+# A letter or a digit in any script, but not the underscore.
+_LETTER: Final = r"[^\W_]"
+
 _FORBIDDEN: Final = re.compile(
-    r"(?<!\w)(?:"
+    rf"(?<!{_LETTER})(?:"
     + "|".join(re.escape(word) for word in FORBIDDEN_WORDS)
-    + r")(?!\w)",
+    + rf")(?!{_LETTER})",
     re.IGNORECASE,
 )
 
@@ -119,7 +125,7 @@ def _fragment_pattern(text: str) -> re.Pattern[str]:
 def _is_fragment_around_a_word(text: str) -> bool:
     # True if the text holds a forbidden word and other words as well.
     remainder, count = _FORBIDDEN.subn(" ", text)
-    return count > 0 and re.search(r"\w", remainder) is not None
+    return count > 0 and re.search(_LETTER, remainder) is not None
 
 
 def _entry_lines(raw: str, count: int) -> list[int]:
