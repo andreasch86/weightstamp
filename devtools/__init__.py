@@ -18,7 +18,8 @@ This package is not part of the distributed wheel. Each module is one gate,
 run as ``python -m devtools.<module>`` from the repository root, and uses
 the standard library only:
 
-* ``headers`` - the licence-header check (ADR 0004).
+* ``headers`` - the licence-header check (ADR 0004);
+* ``wording`` - the forbidden-claims check (hard rule 4).
 
 Every gate returns 0 when it passes, 1 when it finds a problem and 2 when it
 could not run (for example, when Git or an input file is missing).

@@ -1,0 +1,150 @@
+# Copyright 2026 The weightstamp Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The allow-list of the forbidden-claims check (`python -m devtools.wording`,
+# hard rule 4).
+#
+# The check fails on the words listed in devtools/wording.py wherever they
+# appear in a tracked text file, unless an entry here covers that use. An
+# entry names the file (`path`; a glob pattern in which `*` also matches
+# `/`) and the exact sentence or line fragment around the word (`text`;
+# any run of white space matches any white space, so a sentence wrapped
+# over two lines is written here on one), and says why that sentence is not
+# a claim (`reason`).
+#
+# Every entry must be in use: one that no longer covers a forbidden word
+# fails the check, so remove an entry when its sentence goes. A bare word is
+# refused as an entry. This file itself is not scanned.
+#
+# Add an entry only for a disclaimer, for a statement of the rule itself, or
+# for someone else's wording that is quoted as such. A sentence that makes
+# one of these claims about the project is reworded, not listed.
+
+# --- the licence header ---
+
+[[allow]]
+path = "*"
+text = "you may not use this file except in compliance with the License."
+reason = "The Apache licence header that every source file must carry (ADR 0004), and quotations of it. It is the licence's own wording, not a statement about this project."
+
+# --- the rule-5 notice ---
+
+[[allow]]
+path = "README.md"
+text = "Pre-release reference implementation. Not independently audited. Not for production use. Provided as is, without warranty."
+reason = "The rule-5 notice: it says what the project has not had."
+
+[[allow]]
+path = "docs/plan.md"
+text = '"Pre-release reference implementation. Not independently audited. Not for production use. Provided as is, without warranty."'
+reason = "The plan quotes the rule-5 notice word for word."
+
+[[allow]]
+path = "src/weightstamp/_notice.py"
+text = "Pre-release reference implementation. Not independently audited."
+reason = "The rule-5 notice as the command line prints it."
+
+[[allow]]
+path = "tests/unit/conftest.py"
+text = "Pre-release reference implementation. Not independently audited."
+reason = "The tests pin the rule-5 notice word for word."
+
+# --- disclaimers and statements of the rule in the documents ---
+
+[[allow]]
+path = "README.md"
+text = "It makes no claim of certification, validation, audit or compliance."
+reason = "A disclaimer."
+
+[[allow]]
+path = "docs/assurance/algorithm-status.md"
+text = 'Wording we never use: "AI-proof", "unbroken by AI", "quantum-proof".'
+reason = "States which wording is never used."
+
+[[allow]]
+path = "docs/assurance/limitations.md"
+text = "It is not certified, validated, audited or compliant under any scheme."
+reason = "A disclaimer."
+
+[[allow]]
+path = "docs/decisions/0001-language-and-tooling.md"
+text = '''(fails on "certified", "compliant", "compliance", "validated", "audited", "quantum-proof", "future-proof", "unbreakable" or "military-grade" unless the sentence is listed'''
+reason = "Describes this check: the words are named as the words it fails on."
+
+[[allow]]
+path = "docs/decisions/0002-cryptographic-library.md"
+text = "self-described as not formally audited"
+reason = "Reports that another library says of itself that it has had no such review; the reason it was not chosen."
+
+[[allow]]
+path = "docs/decisions/0002-cryptographic-library.md"
+text = "We make no claim that this library, or any module it links, is validated or certified under any scheme."
+reason = "A disclaimer."
+
+[[allow]]
+path = "docs/decisions/0003-hybrid-signatures.md"
+text = "alignment of one algorithm choice, never a claim of compliance."
+reason = "A disclaimer."
+
+[[allow]]
+path = "docs/decisions/0004-licensing-and-attribution-policy.md"
+text = '''Its phrase "in compliance with the License" is the licence's own wording, not a claim about this project.'''
+reason = "Explains that the phrase in the licence header is the licence's wording."
+
+[[allow]]
+path = "docs/glossary.md"
+text = "We never say *certified*, *validated*, *audited* or *compliant*."
+reason = "The glossary states the rule."
+
+[[allow]]
+path = "docs/glossary.md"
+text = "| *quantum-proof*, *unbreakable* | *quantum-resistant*, *post-quantum* | No algorithm is proven secure. |"
+reason = "The glossary's table of words to avoid, with what to say instead."
+
+[[allow]]
+path = "docs/glossary.md"
+text = "| *certified*, *compliant*, *validated*, *audited* | *designed to align with* | Hard rule 4. |"
+reason = "The glossary's table of words to avoid, with what to say instead."
+
+[[allow]]
+path = "docs/plan.md"
+text = "(4) never claim certification, validation, audit or compliance;"
+reason = "The plan restates hard rule 4."
+
+[[allow]]
+path = "docs/plan.md"
+text = "Never a claim of compliance"
+reason = "A disclaimer, in the row on CNSA 2.0."
+
+[[allow]]
+path = "docs/plan.md"
+text = "never certified, validated, audited or compliant, and nothing that implies endorsement by upstream"
+reason = "The plan states the wording rule."
+
+[[allow]]
+path = "docs/references.md"
+text = "Nothing on this page claims certification, validation, audit or compliance;"
+reason = "A disclaimer."
+
+# --- the check's own word list ---
+
+[[allow]]
+path = "devtools/wording.py"
+text = '''FORBIDDEN_WORDS: Final = ( "certified", "compliant", "compliance", "validated", "audited", "quantum-proof", "future-proof", "unbreakable", "military-grade", )'''
+reason = "The definition of the list of forbidden words."
+
+[[allow]]
+path = "tests/devtools/test_wording.py"
+text = '''assert wording.FORBIDDEN_WORDS == ( "certified", "compliant", "compliance", "validated", "audited", "quantum-proof", "future-proof", "unbreakable", "military-grade", )'''
+reason = "The test that pins the list of forbidden words."
