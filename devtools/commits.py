@@ -24,11 +24,12 @@ leaving merge commits out, and fails unless:
   any merge commits in between stepped over, is a ``test`` commit of the
   same range;
 * the sign-off rule holds. A commit whose author e-mail is the assistant's
-  must carry ``Assisted-by:`` and must not carry ``Signed-off-by:``. A
-  commit by an automated account, whose author name ends in ``[bot]``, is
-  exempt. Every other commit must carry a ``Signed-off-by:`` whose name and
-  e-mail match its author. Telling the three apart by author is a
-  convention, not proof of who wrote a commit.
+  must carry an ``Assisted-by:`` trailer that names the tool and must not
+  carry ``Signed-off-by:`` - as a trailer or as a line anywhere else in its
+  message. A commit by an automated account, whose author name ends in
+  ``[bot]``, is exempt. Every other commit must carry a ``Signed-off-by:``
+  trailer whose name and e-mail match its author. Telling the three apart
+  by author is a convention, not proof of who wrote a commit.
 
 ``replay --base B --head H`` takes each such ``test`` then ``feat``/``fix``
 pair, runs the test files that the ``test`` commit added or changed at that
@@ -112,7 +113,8 @@ _IDENTITY: Final = re.compile(r"(?P<name>.*?)\s*<(?P<email>[^<>]*)>")
 _RED_STATUSES_IN_WORDS: Final = (
     ", ".join(map(str, RED_STATUSES[:-1])) + f" or {RED_STATUSES[-1]}"
 )
-_FORMAT: Final = "%H%x00%P%x00%an%x00%ae%x00%s%x00%(trailers:only,unfold)"
+_SIGNOFF_LINE: Final = re.compile(r"\s*signed-off-by\s*:", re.IGNORECASE)
+_FORMAT: Final = "%H%x00%P%x00%an%x00%ae%x00%s%x00%(trailers:only,unfold)%x00%B"
 
 
 class ReplayError(Exception):
@@ -129,6 +131,7 @@ class Commit:
         author_name: The author's name.
         author_email: The author's e-mail address.
         subject: The first line of the message.
+        message: The whole message, without the line ends that close it.
         trailers: The message's trailers as ``(key, value)``, keys in
             lower case.
         changes: The files the commit changes, as ``(status, path)`` with
@@ -140,6 +143,7 @@ class Commit:
     author_name: str
     author_email: str
     subject: str
+    message: str
     trailers: tuple[tuple[str, str], ...]
     changes: tuple[tuple[str, str], ...]
 
@@ -182,6 +186,20 @@ class Commit:
             )
         ]
 
+    @property
+    def signoff_lines(self) -> list[str]:
+        """Every line of the message that starts ``Signed-off-by:``.
+
+        Wider than the trailers: Git reads trailers from the last paragraph
+        only, and a sign-off written above it is still a sign-off to a
+        reader, and to tooling that searches the whole message.
+        """
+        return [
+            line.strip()
+            for line in self.message.splitlines()
+            if _SIGNOFF_LINE.match(line)
+        ]
+
     def values(self, key: str) -> list[str]:
         """Returns the values of every trailer named ``key``.
 
@@ -218,14 +236,21 @@ def load_commit(root: pathlib.Path, revision: str) -> Commit:
         ],
         root,
     )
-    full, parents, author_name, author_email, subject, trailer_block = (
-        shown.split("\0")
-    )
+    (
+        full,
+        parents,
+        author_name,
+        author_email,
+        subject,
+        trailer_block,
+        message,
+    ) = shown.split("\0")
+    # Git prints every trailer as `key: value`, one to a line, whatever
+    # separator the message used.
     trailers = []
     for line in trailer_block.splitlines():
-        key, separator, value = line.partition(":")
-        if separator:
-            trailers.append((key.strip().lower(), value.strip()))
+        key, _, value = line.partition(":")
+        trailers.append((key.strip().lower(), value.strip()))
     listing = _git.run(
         [
             "diff-tree",
@@ -245,6 +270,7 @@ def load_commit(root: pathlib.Path, revision: str) -> Commit:
         author_name=author_name,
         author_email=author_email,
         subject=subject,
+        message=message.rstrip("\n"),
         trailers=tuple(trailers),
         changes=tuple(zip(listing[0::2], listing[1::2], strict=False)),
     )
@@ -297,12 +323,12 @@ def signoff_problems(commit: Commit) -> list[str]:
     signoffs = commit.values("Signed-off-by")
     if commit.author_email.casefold() == ASSISTANT_EMAIL:
         problems = []
-        if not commit.values("Assisted-by"):
+        if not any(commit.values("Assisted-by")):
             problems.append(
                 "is the assistant's commit and must carry an Assisted-by: "
-                "trailer"
+                "trailer that names the tool"
             )
-        if signoffs:
+        if commit.signoff_lines:
             problems.append(
                 "is the assistant's commit and must not carry Signed-off-by: "
                 "(an assistant cannot make that declaration)"
