@@ -59,7 +59,9 @@ turn green. Coverage is the business of the full test run, not of the
 replay.
 
 ``merge-signoff --commit C`` fails unless ``C`` carries a ``Signed-off-by:``
-of a person - not of an automated account and not of the assistant.
+trailer of a person: a name and an e-mail address, not those of an
+automated account, of the assistant or of GitHub itself. It does not ask
+whose: that only the owner can merge is a repository setting.
 
 Run as ``python -m devtools.commits <sub-command>`` from the repository
 root.
@@ -102,6 +104,9 @@ TEST_FILE_PATTERNS: Final = ("test_*.py", "*_test.py")
 
 ASSISTANT_EMAIL: Final = "noreply@anthropic.com"
 BOT_SUFFIX: Final = "[bot]"
+# Addresses that are nobody's own: the assistant's, and the one GitHub puts
+# on commits it makes itself.
+SERVICE_EMAILS: Final = (ASSISTANT_EMAIL, "noreply@github.com")
 
 DEFAULT_COMMAND: Final = "uv run --locked pytest -q --no-cov"
 
@@ -110,6 +115,7 @@ RED_STATUSES: Final = (1, 2, 4)
 
 _SUBJECT: Final = re.compile(r"(?P<type>[a-z]+)(?:\([^()\s][^()]*\))?!?: \S.*")
 _IDENTITY: Final = re.compile(r"(?P<name>.*?)\s*<(?P<email>[^<>]*)>")
+_ADDRESS: Final = re.compile(r"[^@\s]+@[^@\s]+")
 _RED_STATUSES_IN_WORDS: Final = (
     ", ".join(map(str, RED_STATUSES[:-1])) + f" or {RED_STATUSES[-1]}"
 )
@@ -311,6 +317,20 @@ def _identity(value: str) -> tuple[str, str] | None:
     return found.group("name"), found.group("email").casefold()
 
 
+def _is_person(identity: tuple[str, str] | None) -> bool:
+    # Whether a sign-off names a person: a name and an e-mail address, and
+    # neither an automated account nor a service's own address.
+    if identity is None:
+        return False
+    name, email = identity
+    return (
+        bool(name)
+        and _ADDRESS.fullmatch(email) is not None
+        and not name.endswith(BOT_SUFFIX)
+        and email not in SERVICE_EMAILS
+    )
+
+
 def signoff_problems(commit: Commit) -> list[str]:
     """Applies the sign-off rule of ADR 0010 to one commit.
 
@@ -509,17 +529,13 @@ def merge_signoff_problem(commit: Commit) -> str | None:
         commit: The merge commit on ``main``.
 
     Returns:
-        ``None`` if a ``Signed-off-by:`` trailer names a person - neither
-        an automated account nor the assistant; otherwise what is wrong.
+        ``None`` if a ``Signed-off-by:`` trailer names a person - a name
+        and an e-mail address, and neither an automated account, the
+        assistant nor GitHub itself; otherwise what is wrong.
     """
     signoffs = commit.values("Signed-off-by")
-    for identity in map(_identity, signoffs):
-        if (
-            identity is not None
-            and not identity[0].endswith(BOT_SUFFIX)
-            and identity[1] != ASSISTANT_EMAIL
-        ):
-            return None
+    if any(map(_is_person, map(_identity, signoffs))):
+        return None
     found = "; ".join(signoffs) or "none"
     return (
         f"{commit.label}: no Signed-off-by: trailer of a person (found: "
