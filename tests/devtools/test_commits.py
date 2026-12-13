@@ -1,0 +1,1193 @@
+# Copyright 2026 The weightstamp Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Tests for the commit gates."""
+
+from collections.abc import Sequence
+import pathlib
+import runpy
+import shlex
+import sys
+
+import pytest
+
+from devtools import _git
+from devtools import commits
+from tests.devtools.gitrepo import ASSISTANT
+from tests.devtools.gitrepo import ASSISTED
+from tests.devtools.gitrepo import BOT
+from tests.devtools.gitrepo import PERSON
+from tests.devtools.gitrepo import SIGNED_OFF
+from tests.devtools.gitrepo import GitRepo
+
+
+# A "test file" for the replay: it fails until the feature file exists.
+FEATURE_TEST = """\
+import pathlib
+
+if not pathlib.Path("src/feature.py").is_file():
+    raise SystemExit("the feature is missing")
+"""
+PYTHON = shlex.join([sys.executable])
+
+
+def make(
+    subject: str = "docs: describe",
+    *,
+    author: str = PERSON,
+    trailers: Sequence[str] = (),
+    changes: Sequence[tuple[str, str]] = (),
+    revision: str = "0123456789abcdef0123456789abcdef",
+    parents: Sequence[str] = (),
+) -> commits.Commit:
+    """A commit built by hand, for rules that need no repository."""
+    name, _, email = author.partition(" <")
+    return commits.Commit(
+        revision=revision,
+        parents=tuple(parents),
+        author_name=name,
+        author_email=email.rstrip(">"),
+        subject=subject,
+        trailers=tuple(
+            (key.lower(), value.strip())
+            for key, _, value in (line.partition(":") for line in trailers)
+        ),
+        changes=tuple(changes),
+    )
+
+
+def start(repo: GitRepo) -> str:
+    """Makes the first commit of a repository and returns it as the base."""
+    return repo.commit(
+        "chore: start", {"README.md": "x\n"}, trailers=[SIGNED_OFF]
+    )
+
+
+def by_person(
+    repo: GitRepo, subject: str, files: dict[str, str] | None = None
+) -> str:
+    """A commit by a person, signed off by that person."""
+    return repo.commit(subject, files, trailers=[SIGNED_OFF])
+
+
+def by_assistant(
+    repo: GitRepo, subject: str, files: dict[str, str] | None = None
+) -> str:
+    """A commit made in the assistant's session, as ADR 0010 asks."""
+    return repo.commit(subject, files, author=ASSISTANT, trailers=[ASSISTED])
+
+
+def problems(repo: GitRepo, base: str) -> list[str]:
+    """Runs the three rules over ``base..HEAD``."""
+    return commits.check(commits.load_range(repo.root, base, "HEAD"))
+
+
+def short(revision: str) -> str:
+    """The abbreviated name the gate prints."""
+    return revision[:12]
+
+
+# --- reading commits ---
+
+
+def test_a_commit_is_read_from_the_repository(repo: GitRepo) -> None:
+    """Author, subject, trailers, parents and changed files are taken."""
+    base = start(repo)
+    repo.write("gone.txt", "g\n")
+    first = by_person(repo, "docs: add", {"docs/a.md": "a\n"})
+    (repo.root / "gone.txt").unlink()
+    repo.write("docs/a.md", "changed\n")
+    revision = repo.commit(
+        "feat(cli)!: add a thing",
+        {"src/pkg/thing.py": "x = 1\n"},
+        author="Grace Hopper <Grace@Example.org>",
+        trailers=[
+            "signed-OFF-by: Grace Hopper <grace@example.org>",
+            "Assisted-by: Claude (Anthropic)",
+            "Refs: one",
+            "Refs: two",
+        ],
+    )
+    commit = commits.load_commit(repo.root, "HEAD")
+    assert commit == commits.Commit(
+        revision=revision,
+        parents=(first,),
+        author_name="Grace Hopper",
+        author_email="Grace@Example.org",
+        subject="feat(cli)!: add a thing",
+        trailers=(
+            ("signed-off-by", "Grace Hopper <grace@example.org>"),
+            ("assisted-by", "Claude (Anthropic)"),
+            ("refs", "one"),
+            ("refs", "two"),
+        ),
+        changes=(
+            ("M", "docs/a.md"),
+            ("D", "gone.txt"),
+            ("A", "src/pkg/thing.py"),
+        ),
+    )
+    assert commit.values("Refs") == ["one", "two"]
+    assert commit.values("Signed-off-by") == [
+        "Grace Hopper <grace@example.org>"
+    ]
+    assert commit.label == f'{short(revision)} "feat(cli)!: add a thing"'
+    assert not commit.is_merge
+    assert commits.load_commit(repo.root, base).parents == ()
+
+
+def test_prose_with_a_colon_is_not_a_trailer(repo: GitRepo) -> None:
+    """Only the trailer block at the end of the message counts."""
+    start(repo)
+    repo.commit(
+        "docs: explain",
+        trailers=[
+            "Note: this paragraph is prose, not a trailer.\n",
+            SIGNED_OFF,
+        ],
+    )
+    commit = commits.load_commit(repo.root, "HEAD")
+    assert commit.trailers == (("signed-off-by", PERSON),)
+
+
+def test_a_range_is_read_parents_first_with_merges(repo: GitRepo) -> None:
+    """``base..head`` holds what is new, the merge commits included."""
+    base = start(repo)
+    repo.git("checkout", "--quiet", "-b", "side")
+    side = by_person(repo, "docs: on the side", {"docs/s.md": "s\n"})
+    repo.git("checkout", "--quiet", "main")
+    main = by_person(repo, "docs: on main", {"docs/m.md": "m\n"})
+    repo.git("merge", "--quiet", "--no-ff", "-m", "Merge branch 'side'", "side")
+    merge = repo.head()
+    last = by_person(repo, "docs: after the merge", {"docs/l.md": "l\n"})
+    found = commits.load_range(repo.root, base, last)
+    assert [commit.revision for commit in found][-2:] == [merge, last]
+    assert {commit.revision for commit in found[:2]} == {side, main}
+    assert [commit.is_merge for commit in found] == [False, False, True, False]
+    assert found[2].parents == (main, side)
+    assert commits.load_range(repo.root, last, last) == []
+
+
+def test_a_revision_is_never_read_as_an_option(
+    repo: GitRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the caller gives as a revision reaches Git after the options end."""
+    start(repo)
+    calls: list[list[str]] = []
+    real = _git.run
+
+    def record(arguments: Sequence[str], cwd: pathlib.Path) -> str:
+        calls.append(list(arguments))
+        return real(arguments, cwd)
+
+    monkeypatch.setattr(_git, "run", record)
+    commits.load_range(repo.root, "HEAD", "HEAD")
+    commits.load_commit(repo.root, "HEAD")
+    given = [
+        call
+        for call in calls
+        if "HEAD..HEAD" in call or "HEAD^{commit}" in call
+    ]
+    assert [call[0] for call in given] == ["rev-list", "rev-parse"]
+    assert all(call[-2] == "--end-of-options" for call in given)
+
+
+# --- conventional commits ---
+
+
+@pytest.mark.parametrize(
+    ("subject", "kind"),
+    [
+        ("feat: add a command", "feat"),
+        ("fix: handle an empty file", "fix"),
+        ("test: cover the empty file", "test"),
+        ("docs: describe the gate", "docs"),
+        ("refactor: split the parser", "refactor"),
+        ("build: pin the backend", "build"),
+        ("ci: add the lint job", "ci"),
+        ("chore: tidy", "chore"),
+        ("perf: read once", "perf"),
+        ("style: reformat", "style"),
+        ("revert: add a command", "revert"),
+        ("feat(cli): add a command", "feat"),
+        ("build(deps): bump ruff from 0.17.6 to 0.17.7", "build"),
+        ("fix(key store): handle spaces", "fix"),
+        ("feat!: drop the old format", "feat"),
+        ("refactor(kernel)!: rename Digest", "refactor"),
+        ("docs: x", "docs"),
+    ],
+)
+def test_a_conventional_subject_gives_its_type(subject: str, kind: str) -> None:
+    """Each of the eleven types, with optional scope and ``!``, is accepted."""
+    assert make(subject).kind == kind
+
+
+def test_the_types_are_the_ones_the_brief_lists() -> None:
+    """Eleven types, no more and no fewer."""
+    assert commits.TYPES == (
+        "feat",
+        "fix",
+        "test",
+        "docs",
+        "refactor",
+        "build",
+        "ci",
+        "chore",
+        "perf",
+        "style",
+        "revert",
+    )
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        pytest.param("Add a command", id="no type"),
+        pytest.param("feature: add a command", id="unknown type"),
+        pytest.param("wip: try something", id="another unknown type"),
+        pytest.param("Feat: add a command", id="capitalised type"),
+        pytest.param("FIX: handle it", id="upper-case type"),
+        pytest.param("feat add a command", id="no colon"),
+        pytest.param("feat:add a command", id="no space after the colon"),
+        pytest.param("feat:  add a command", id="two spaces after the colon"),
+        pytest.param("feat :add a command", id="space before the colon"),
+        pytest.param("feat:", id="no description"),
+        pytest.param("feat: ", id="blank description"),
+        pytest.param("feat(): add a command", id="empty scope"),
+        pytest.param(
+            "feat( cli): add a command", id="scope starts with a space"
+        ),
+        pytest.param("feat(a(b)): add a command", id="nested brackets"),
+        pytest.param("feat(cli: add a command", id="unclosed scope"),
+        pytest.param("feat!(cli): add a command", id="mark before the scope"),
+        pytest.param("feat(cli) : add a command", id="space after the scope"),
+        pytest.param("fixup! feat: add a command", id="fixup commit"),
+        pytest.param('Revert "feat: add a command"', id="Git's own revert"),
+        pytest.param("Merge branch 'side'", id="merge subject"),
+        pytest.param("", id="empty subject"),
+    ],
+)
+def test_a_subject_that_is_not_conventional_has_no_type(subject: str) -> None:
+    """Every departure from ``<type>[(scope)][!]: <description>`` fails."""
+    assert make(subject).kind is None
+
+
+def test_check_reports_each_unconventional_subject(repo: GitRepo) -> None:
+    """The message names the commit and spells out the form."""
+    base = start(repo)
+    by_person(repo, "docs: fine")
+    bad = by_person(repo, "Add things")
+    worse = by_person(repo, "feat:no space")
+    expected = (
+        "the subject is not a Conventional Commit; write "
+        "<type>[(scope)][!]: <description>, with type one of feat, fix, test, "
+        "docs, refactor, build, ci, chore, perf, style, revert"
+    )
+    assert problems(repo, base) == [
+        f'{short(bad)} "Add things": {expected}',
+        f'{short(worse)} "feat:no space": {expected}',
+    ]
+
+
+# --- test before code ---
+
+
+@pytest.mark.parametrize(
+    ("subject", "path", "needed"),
+    [
+        ("feat: add", "src/weightstamp/cli/main.py", True),
+        ("fix: mend", "src/weightstamp/__init__.py", True),
+        ("feat: add", "devtools/licences.py", True),
+        ("fix(gates)!: mend", "devtools/commits.py", True),
+        ("feat: describe", "docs/plan.md", False),
+        ("fix: correct a link", "README.md", False),
+        ("feat: add a test helper", "tests/unit/test_x.py", False),
+        ("fix: pin", "pyproject.toml", False),
+        ("feat: not the package", "srcs/other.py", False),
+        ("feat: not the tools", "tools/devtools/x.sh", False),
+        ("refactor: move", "src/weightstamp/cli/main.py", False),
+        ("test: cover", "src/weightstamp/testing.py", False),
+        ("docs: document", "devtools/README.md", False),
+        ("Add things", "src/weightstamp/x.py", False),
+    ],
+)
+def test_the_order_rule_binds_feat_and_fix_on_code(
+    subject: str, path: str, needed: bool
+) -> None:
+    """Only ``feat`` and ``fix`` commits under src/ or devtools/ need a test."""
+    assert make(subject, changes=[("M", path)]).needs_test is needed
+
+
+def test_code_removed_is_code_changed() -> None:
+    """Deleting a file under src/ counts as changing it."""
+    assert make(
+        "fix: drop", changes=[("D", "src/weightstamp/old.py")]
+    ).needs_test
+
+
+def test_a_feat_directly_after_a_test_passes(repo: GitRepo) -> None:
+    """``test`` then ``feat``, and ``test`` then ``fix``, are in order."""
+    base = start(repo)
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "a\n"})
+    by_person(repo, "feat: the feature", {"src/feature.py": "a\n"})
+    by_assistant(
+        repo, "test(gates): the mended tool", {"tests/test_tool.py": "b\n"}
+    )
+    by_assistant(repo, "fix(gates): mend the tool", {"devtools/tool.py": "b\n"})
+    assert problems(repo, base) == []
+
+
+def test_a_feat_without_a_preceding_test_fails(repo: GitRepo) -> None:
+    """Code first is reported, with the commit named."""
+    base = start(repo)
+    feat = by_person(repo, "feat: the feature", {"src/feature.py": "a\n"})
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "a\n"})
+    by_person(repo, "docs: explain")
+    fix = by_person(repo, "fix: mend the tool", {"devtools/tool.py": "b\n"})
+    message = (
+        "changes code under src/ or devtools/ but does not come directly "
+        "after a test: commit"
+    )
+    assert problems(repo, base) == [
+        f'{short(feat)} "feat: the feature": {message}',
+        f'{short(fix)} "fix: mend the tool": {message}',
+    ]
+
+
+def test_one_test_commit_covers_one_code_commit(repo: GitRepo) -> None:
+    """A second ``feat`` in a row needs a test commit of its own."""
+    base = start(repo)
+    by_person(repo, "test: both features", {"tests/test_both.py": "a\n"})
+    by_person(repo, "feat: the first", {"src/one.py": "a\n"})
+    second = by_person(repo, "feat: the second", {"src/two.py": "a\n"})
+    assert problems(repo, base) == [
+        f'{short(second)} "feat: the second": changes code under src/ or '
+        "devtools/ but does not come directly after a test: commit"
+    ]
+
+
+def test_a_feat_that_touches_only_documents_is_exempt(repo: GitRepo) -> None:
+    """Documentation, configuration and tests need no test commit first."""
+    base = start(repo)
+    by_person(repo, "feat: describe the plan", {"docs/plan.md": "a\n"})
+    by_person(
+        repo, "fix: correct the workflow", {".github/workflows/ci.yml": "a\n"}
+    )
+    by_person(repo, "feat: nothing at all")
+    assert problems(repo, base) == []
+
+
+def test_the_test_commit_must_be_inside_the_range(repo: GitRepo) -> None:
+    """A range that starts with the code commit has no test to show."""
+    start(repo)
+    test = by_person(
+        repo, "test: the feature", {"tests/test_feature.py": "a\n"}
+    )
+    feat = by_person(repo, "feat: the feature", {"src/feature.py": "a\n"})
+    assert problems(repo, test) == [
+        f'{short(feat)} "feat: the feature": changes code under src/ or '
+        "devtools/ but does not come directly after a test: commit"
+    ]
+
+
+def test_a_root_commit_has_nothing_before_it(repo: GitRepo) -> None:
+    """A history that begins with code begins out of order."""
+    feat = by_person(repo, "feat: begin", {"src/feature.py": "a\n"})
+    found = [commits.load_commit(repo.root, feat)]
+    assert commits.check(found) == [
+        f'{short(feat)} "feat: begin": changes code under src/ or devtools/ '
+        "but does not come directly after a test: commit"
+    ]
+
+
+def test_merge_commits_are_skipped(repo: GitRepo) -> None:
+    """A merge commit is held to none of the rules.
+
+    It needs no conventional subject and no sign-off, and a ``feat`` after
+    it still directly follows the ``test`` before it.
+    """
+    base = start(repo)
+    repo.git("checkout", "--quiet", "-b", "side")
+    by_person(repo, "docs: on the side", {"docs/s.md": "s\n"})
+    repo.git("checkout", "--quiet", "main")
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "a\n"})
+    repo.git("merge", "--quiet", "--no-ff", "-m", "Merge branch 'side'", "side")
+    by_person(repo, "feat: the feature", {"src/feature.py": "a\n"})
+    found = commits.load_range(repo.root, base, "HEAD")
+    assert [commit.subject for commit in found if commit.is_merge] == [
+        "Merge branch 'side'"
+    ]
+    assert commits.check(found) == []
+
+
+def test_two_merges_in_a_row_are_both_stepped_over() -> None:
+    """Looking back goes through every merge commit to the first parent."""
+    test = make("test: it", revision="t" * 40, parents=["base"])
+    side = make("docs: side", revision="s" * 40, parents=["base"])
+    first = make("Merge 1", revision="1" * 40, parents=[test.revision, "x"])
+    second = make("Merge 2", revision="2" * 40, parents=[first.revision, "y"])
+    feat = make(
+        "feat: it",
+        revision="f" * 40,
+        parents=[second.revision],
+        changes=[("A", "src/it.py")],
+    )
+    history = [test, side, first, second, feat]
+    assert list(commits.ordered(history)) == [
+        (None, test),
+        (None, side),
+        (test, feat),
+    ]
+
+
+def test_order_follows_parents_not_the_listing(repo: GitRepo) -> None:
+    """Standing next to a ``test`` commit in the list is not enough.
+
+    A ``feat`` on a merged side branch directly follows its own parent, not
+    whatever the listing happens to put before it.
+    """
+    base = start(repo)
+    repo.git("checkout", "--quiet", "-b", "side")
+    feat = by_person(repo, "feat: from the side", {"src/side.py": "s\n"})
+    repo.git("checkout", "--quiet", "main")
+    by_person(repo, "test: something else", {"tests/test_else.py": "a\n"})
+    repo.git("merge", "--quiet", "--no-ff", "-m", "Merge branch 'side'", "side")
+    assert problems(repo, base) == [
+        f'{short(feat)} "feat: from the side": changes code under src/ or '
+        "devtools/ but does not come directly after a test: commit"
+    ]
+
+
+# --- the sign-off rule ---
+
+
+def test_a_persons_commit_with_a_matching_sign_off_passes() -> None:
+    """Name and e-mail of the sign-off are the author's."""
+    assert commits.signoff_problems(make(trailers=[SIGNED_OFF])) == []
+
+
+def test_the_e_mail_is_compared_without_regard_to_case() -> None:
+    """``Ada@Example.org`` and ``ada@example.org`` are one address."""
+    commit = make(
+        author="Ada Tester <Ada@Example.ORG>",
+        trailers=["Signed-off-by: Ada Tester <ada@example.org>"],
+    )
+    assert commits.signoff_problems(commit) == []
+
+
+def test_one_matching_sign_off_among_several_is_enough() -> None:
+    """Other people may sign off as well."""
+    commit = make(
+        trailers=["Signed-off-by: Grace Hopper <grace@example.org>", SIGNED_OFF]
+    )
+    assert commits.signoff_problems(commit) == []
+
+
+def test_a_person_may_disclose_assistance_and_sign_off() -> None:
+    """``Assisted-by`` on a person's commit changes nothing."""
+    assert commits.signoff_problems(make(trailers=[ASSISTED, SIGNED_OFF])) == []
+
+
+@pytest.mark.parametrize(
+    "trailers",
+    [
+        pytest.param([], id="no trailer"),
+        pytest.param([ASSISTED], id="only Assisted-by"),
+        pytest.param(
+            ["Signed-off-by: Grace Hopper <grace@example.org>"],
+            id="someone else",
+        ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester <ada@elsewhere.example>"],
+            id="another e-mail",
+        ),
+        pytest.param(
+            ["Signed-off-by: A. Tester <ada@example.org>"], id="another name"
+        ),
+        pytest.param(["Signed-off-by: Ada Tester"], id="no e-mail"),
+        pytest.param(["Signed-off-by: <ada@example.org>"], id="no name"),
+        pytest.param(
+            ["Signed-off-by: dependabot[bot] <support@github.com>"],
+            id="a bot's sign-off",
+        ),
+    ],
+)
+def test_a_persons_commit_without_a_matching_sign_off_fails(
+    trailers: Sequence[str],
+) -> None:
+    """Every other commit must carry its author's own sign-off."""
+    assert commits.signoff_problems(make(trailers=trailers)) == [
+        "must carry Signed-off-by: Ada Tester <ada@example.org>, matching "
+        "its author"
+    ]
+
+
+def test_the_assistants_commit_passes_with_assisted_by_and_no_sign_off() -> (
+    None
+):
+    """The author e-mail marks the commit as the assistant's."""
+    commit = make(author=ASSISTANT, trailers=[ASSISTED])
+    assert commits.signoff_problems(commit) == []
+    shouting = make(
+        author="Claude <NoReply@Anthropic.com>", trailers=[ASSISTED]
+    )
+    assert commits.signoff_problems(shouting) == []
+
+
+def test_the_assistants_commit_fails_without_assisted_by() -> None:
+    """Assistance must be disclosed."""
+    assert commits.signoff_problems(make(author=ASSISTANT)) == [
+        "is the assistant's commit and must carry an Assisted-by: trailer"
+    ]
+
+
+@pytest.mark.parametrize(
+    "signoff",
+    [
+        pytest.param(
+            "Signed-off-by: Claude <noreply@anthropic.com>", id="its own"
+        ),
+        pytest.param(SIGNED_OFF, id="a person's"),
+    ],
+)
+def test_the_assistants_commit_fails_with_any_sign_off(signoff: str) -> None:
+    """An assistant never adds ``Signed-off-by``, its own or anyone's."""
+    commit = make(author=ASSISTANT, trailers=[ASSISTED, signoff])
+    assert commits.signoff_problems(commit) == [
+        "is the assistant's commit and must not carry Signed-off-by: (an "
+        "assistant cannot make that declaration)"
+    ]
+
+
+def test_both_faults_of_an_assistants_commit_are_reported() -> None:
+    """No ``Assisted-by`` and a ``Signed-off-by``: two problems."""
+    commit = make(author=ASSISTANT, trailers=[SIGNED_OFF])
+    assert len(commits.signoff_problems(commit)) == 2
+
+
+@pytest.mark.parametrize(
+    "trailers",
+    [
+        pytest.param([], id="no trailer"),
+        pytest.param(
+            ["Signed-off-by: dependabot[bot] <support@github.com>"],
+            id="its own sign-off",
+        ),
+    ],
+)
+def test_a_bots_commit_is_exempt(trailers: Sequence[str]) -> None:
+    """An author name ending in ``[bot]`` is an automated account."""
+    assert commits.signoff_problems(make(author=BOT, trailers=trailers)) == []
+
+
+def test_a_bot_name_does_not_exempt_the_assistants_address() -> None:
+    """The assistant's rule is applied first."""
+    commit = make(author="claude[bot] <noreply@anthropic.com>")
+    assert commits.signoff_problems(commit) != []
+
+
+def test_check_applies_the_sign_off_rule_to_every_commit(repo: GitRepo) -> None:
+    """Each kind of author is judged by its own branch of the rule."""
+    base = start(repo)
+    by_person(repo, "docs: signed")
+    by_assistant(repo, "docs: assisted")
+    repo.commit("build(deps): bump a tool", author=BOT)
+    unsigned = repo.commit("docs: unsigned")
+    undisclosed = repo.commit("docs: undisclosed", author=ASSISTANT)
+    signed = repo.commit(
+        "docs: signed by the assistant",
+        author=ASSISTANT,
+        trailers=[ASSISTED, "Signed-off-by: Claude <noreply@anthropic.com>"],
+    )
+    assert problems(repo, base) == [
+        f'{short(unsigned)} "docs: unsigned": must carry Signed-off-by: Ada '
+        "Tester <ada@example.org>, matching its author",
+        f'{short(undisclosed)} "docs: undisclosed": is the assistant\'s commit '
+        "and must carry an Assisted-by: trailer",
+        f'{short(signed)} "docs: signed by the assistant": is the assistant\'s '
+        "commit and must not carry Signed-off-by: (an assistant cannot make "
+        "that declaration)",
+    ]
+
+
+# --- the command line: check ---
+
+
+def test_check_passes_and_counts_the_commits(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Exit status 0 and one line naming the range."""
+    base = start(repo)
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "a\n"})
+    head = by_assistant(repo, "feat: the feature", {"src/feature.py": "a\n"})
+    arguments = [
+        "check",
+        "--root",
+        str(repo.root),
+        "--base",
+        base,
+        "--head",
+        head,
+    ]
+    assert commits.main(arguments) == 0
+    assert capsys.readouterr().out == (
+        f"commits: 2 commit(s) in {base}..{head} follow the subject, order "
+        "and sign-off rules\n"
+    )
+
+
+def test_check_fails_and_names_each_commit(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Exit status 1; every problem starts with the commit it is about."""
+    base = start(repo)
+    bad = repo.commit("Feature", {"src/feature.py": "a\n"})
+    arguments = [
+        "check",
+        "--root",
+        str(repo.root),
+        "--base",
+        base,
+        "--head",
+        "HEAD",
+    ]
+    assert commits.main(arguments) == 1
+    output = capsys.readouterr().out.splitlines()
+    assert len(output) == 3
+    assert output[0].startswith(f'{short(bad)} "Feature": the subject is not')
+    assert output[1].startswith(
+        f'{short(bad)} "Feature": must carry Signed-off'
+    )
+    assert output[2] == f"commits: 2 problem(s) in {base}..HEAD"
+
+
+def test_check_passes_on_an_empty_range(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nothing new is nothing wrong."""
+    base = start(repo)
+    arguments = [
+        "check",
+        "--root",
+        str(repo.root),
+        "--base",
+        base,
+        "--head",
+        base,
+    ]
+    assert commits.main(arguments) == 0
+    assert capsys.readouterr().out.startswith("commits: 0 commit(s) in ")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        pytest.param(
+            ["check", "--base", "nowhere", "--head", "HEAD"], id="check"
+        ),
+        pytest.param(
+            ["check", "--base=--all", "--head", "HEAD"],
+            id="option as a revision",
+        ),
+        pytest.param(
+            ["replay", "--base", "HEAD", "--head", "nowhere"], id="replay"
+        ),
+        pytest.param(
+            ["merge-signoff", "--commit", "nowhere"], id="merge-signoff"
+        ),
+        pytest.param(
+            ["merge-signoff", "--commit=--all"], id="option as a commit"
+        ),
+    ],
+)
+def test_an_unknown_revision_cannot_be_checked(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str], arguments: list[str]
+) -> None:
+    """Exit status 2, with Git's reason, for a name Git does not know."""
+    start(repo)
+    assert commits.main([*arguments, "--root", str(repo.root)]) == 2
+    assert capsys.readouterr().err.startswith("commits: git rev-")
+
+
+def test_a_sub_command_is_required(capsys: pytest.CaptureFixture[str]) -> None:
+    """Running the module without a sub-command is a usage error."""
+    with pytest.raises(SystemExit) as raised:
+        commits.main([])
+    assert raised.value.code == 2
+    assert "usage: python -m devtools.commits" in capsys.readouterr().err
+
+
+# --- replay ---
+
+
+def replay_arguments(
+    repo: GitRepo, base: str, command: str = PYTHON
+) -> list[str]:
+    """The command line for a replay of ``base..HEAD`` with a stub command."""
+    return [
+        "replay",
+        "--root",
+        str(repo.root),
+        "--base",
+        base,
+        "--head",
+        "HEAD",
+        "--command",
+        command,
+    ]
+
+
+def test_replay_shows_red_then_green(
+    repo: GitRepo, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """The test fails at the test commit and passes at the next.
+
+    One line of evidence, exit status 0, and the command's own output on
+    standard error.
+    """
+    base = start(repo)
+    test = by_person(
+        repo,
+        "test: the feature exists",
+        {"tests/test_feature.py": FEATURE_TEST},
+    )
+    feat = by_person(
+        repo, "feat: add the feature", {"src/feature.py": "x = 1\n"}
+    )
+    assert commits.main(replay_arguments(repo, base)) == 0
+    captured = capfd.readouterr()
+    assert captured.out.splitlines() == [
+        f'red then green: {short(feat)} "feat: add the feature": '
+        "tests/test_feature.py: exit status 1 at the test commit "
+        f'{short(test)} "test: the feature exists", exit status 0 at this '
+        "commit",
+        f"commits: 1 feat or fix commit(s) on code in {base}..HEAD; each "
+        "shows red then green",
+    ]
+    assert (
+        f"tests/test_feature.py at {short(test)}: exit status 1" in captured.err
+    )
+    assert "the feature is missing" in captured.err
+    assert (
+        f"tests/test_feature.py at {short(feat)}: exit status 0" in captured.err
+    )
+
+
+def test_replay_leaves_the_repository_as_it_was(repo: GitRepo) -> None:
+    """The temporary worktrees are removed and the checkout is untouched."""
+    base = start(repo)
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    head = by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    repo.write("scratch.txt", "not committed\n")
+    assert commits.main(replay_arguments(repo, base)) == 0
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+    assert repo.head() == head
+    assert repo.git("status", "--porcelain").split() == ["??", "scratch.txt"]
+
+
+def test_replay_fails_when_the_test_already_passes(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A test that is green before the code exists proves nothing."""
+    base = start(repo)
+    test = by_person(
+        repo, "test: nothing much", {"tests/test_feature.py": "\n"}
+    )
+    feat = by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    assert commits.main(replay_arguments(repo, base)) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f'NOT red then green: {short(feat)} "feat: the feature": '
+        "tests/test_feature.py: exit status 0 at the test commit "
+        f'{short(test)} "test: nothing much", exit status 0 at this commit; '
+        "the tests already pass at the test commit",
+        f"commits: 1 feat or fix commit(s) on code in {base}..HEAD; not every "
+        "one shows red then green",
+    ]
+
+
+def test_replay_fails_when_the_code_does_not_make_the_test_pass(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Red must turn green at the very next commit."""
+    base = start(repo)
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    by_person(repo, "fix: something else", {"src/other.py": "x = 1\n"})
+    assert commits.main(replay_arguments(repo, base)) == 1
+    output = capsys.readouterr().out.splitlines()
+    assert output[0].startswith("NOT red then green: ")
+    assert output[0].endswith(
+        "exit status 1 at this commit; the tests do not pass at this commit"
+    )
+
+
+def test_replay_fails_for_code_without_a_test_commit(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No test commit means no evidence."""
+    base = start(repo)
+    by_person(repo, "docs: explain")
+    feat = by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    assert commits.main(replay_arguments(repo, base)) == 1
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f'NOT red then green: {short(feat)} "feat: the feature": no test: '
+        "commit comes directly before it"
+    )
+
+
+def test_replay_fails_when_the_test_commit_has_no_test_file(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Helpers, data and deleted tests are not tests that can be run."""
+    base = by_person(repo, "chore: start", {"tests/test_old.py": "\n"})
+    (repo.root / "tests" / "test_old.py").unlink()
+    test = by_person(
+        repo,
+        "test: only helpers",
+        {
+            "tests/conftest.py": "\n",
+            "tests/data/test_data.json": "{}\n",
+            "tests/helpers.py": "\n",
+            "docs/test_notes.py": "\n",
+        },
+    )
+    feat = by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    assert commits.main(replay_arguments(repo, base)) == 1
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f'NOT red then green: {short(feat)} "feat: the feature": the test '
+        f'commit {short(test)} "test: only helpers" adds or changes no test '
+        "file under tests/"
+    )
+
+
+def test_the_test_files_are_those_added_or_changed_under_tests() -> None:
+    """``test_*.py`` and ``*_test.py``, at any depth below tests/."""
+    commit = make(
+        "test: many",
+        changes=[
+            ("A", "tests/test_new.py"),
+            ("M", "tests/unit/cli/test_main.py"),
+            ("A", "tests/devtools/commits_test.py"),
+            ("D", "tests/test_removed.py"),
+            ("A", "tests/conftest.py"),
+            ("A", "tests/unit/helpers.py"),
+            ("M", "tests/data/test_vectors.json"),
+            ("A", "src/weightstamp/test_inside.py"),
+            ("A", "test_at_root.py"),
+        ],
+    )
+    assert commit.test_files == [
+        "tests/test_new.py",
+        "tests/unit/cli/test_main.py",
+        "tests/devtools/commits_test.py",
+    ]
+
+
+def test_replay_runs_every_test_file_of_the_test_commit(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """All the files go to one run of the command, at each commit."""
+    runner = (
+        "import runpy, sys; "
+        "[runpy.run_path(path, run_name='__main__') for path in sys.argv[1:]]"
+    )
+    base = start(repo)
+    by_person(
+        repo,
+        "test: two files",
+        {"tests/test_a.py": "\n", "tests/sub/test_feature.py": FEATURE_TEST},
+    )
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    command = shlex.join([sys.executable, "-c", runner])
+    assert commits.main(replay_arguments(repo, base, command)) == 0
+    assert "tests/sub/test_feature.py tests/test_a.py: exit status 1 at" in (
+        capsys.readouterr().out
+    )
+
+
+def test_replay_covers_every_pair_and_skips_other_commits(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One line per code commit; documents and lone tests are not replayed."""
+    base = start(repo)
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    by_person(repo, "feat: describe it", {"docs/feature.md": "x\n"})
+    by_person(repo, "test: more cover", {"tests/test_more.py": "\n"})
+    by_person(repo, "refactor: tidy", {"src/feature.py": "x = 2\n"})
+    by_person(repo, "test: already there", {"tests/test_there.py": "\n"})
+    by_person(repo, "fix: mend", {"devtools/tool.py": "x = 1\n"})
+    second = FEATURE_TEST.replace("feature.py", "second.py")
+    by_person(repo, "test: the second", {"tests/test_second.py": second})
+    by_person(repo, "feat: the second", {"src/second.py": "x = 1\n"})
+    assert commits.main(replay_arguments(repo, base)) == 1
+    output = capsys.readouterr().out.splitlines()
+    assert len(output) == 4
+    assert output[0].startswith("red then green: ")
+    assert output[1].startswith("NOT red then green: ")
+    assert output[2].startswith("red then green: ")
+    assert output[3].startswith("commits: 3 feat or fix commit(s) on code")
+    assert output[3].endswith("not every one shows red then green")
+
+
+def test_replay_with_nothing_to_replay_passes(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A range without code commits has nothing to show and nothing wrong."""
+    base = start(repo)
+    by_person(repo, "docs: explain", {"docs/x.md": "x\n"})
+    assert commits.main(replay_arguments(repo, base)) == 0
+    assert capsys.readouterr().out == (
+        f"commits: no feat or fix commit changes code in {base}..HEAD: "
+        "nothing to replay\n"
+    )
+
+
+def test_replay_uses_uv_and_pytest_by_default(
+    repo: GitRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Without ``--command`` the locked test runner is used.
+
+    It runs first at the test commit and then at the code commit, and
+    without the coverage threshold, which a few test files cannot meet.
+    """
+    base = start(repo)
+    test = by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
+    feat = by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    runs: list[tuple[str, list[str]]] = []
+    results = iter([1, 0])
+
+    def record(
+        root: pathlib.Path, revision: str, command: Sequence[str]
+    ) -> int:
+        assert root == repo.root
+        runs.append((revision, list(command)))
+        return next(results)
+
+    monkeypatch.setattr(commits, "_run_at", record)
+    arguments = [
+        "replay",
+        "--root",
+        str(repo.root),
+        "--base",
+        base,
+        "--head",
+        feat,
+    ]
+    assert commits.main(arguments) == 0
+    default = "uv run --locked pytest -q --no-cov"
+    expected = [*shlex.split(default), "tests/test_feature.py"]
+    assert runs == [(test, expected), (feat, expected)]
+    assert default == commits.DEFAULT_COMMAND
+
+
+def test_replay_cannot_run_a_command_that_does_not_exist(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Exit status 2 - not "red" - when the command cannot be started."""
+    base = start(repo)
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    arguments = replay_arguments(repo, base, "no-such-command-anywhere --flag")
+    assert commits.main(arguments) == 2
+    assert capsys.readouterr().err.startswith(
+        "commits: cannot run no-such-command-anywhere --flag tests/"
+    )
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        pytest.param("", id="empty"),
+        pytest.param("   ", id="blank"),
+        pytest.param("python 'unclosed", id="unbalanced quote"),
+    ],
+)
+def test_replay_refuses_a_command_it_cannot_read(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    """An empty or malformed ``--command`` is a usage error."""
+    base = start(repo)
+    with pytest.raises(SystemExit) as raised:
+        commits.main(replay_arguments(repo, base, command))
+    assert raised.value.code == 2
+    assert "--command" in capsys.readouterr().err
+
+
+# --- merge sign-off ---
+
+
+@pytest.mark.parametrize(
+    "trailers",
+    [
+        pytest.param([SIGNED_OFF], id="a person"),
+        pytest.param(
+            ["Signed-off-by: Grace Hopper <grace@users.noreply.github.com>"],
+            id="a person with a GitHub address",
+        ),
+        pytest.param(
+            ["Signed-off-by: dependabot[bot] <support@github.com>", SIGNED_OFF],
+            id="a bot and a person",
+        ),
+        pytest.param(
+            [
+                "Signed-off-by: Claude <noreply@anthropic.com>",
+                ASSISTED,
+                SIGNED_OFF,
+            ],
+            id="the assistant and a person",
+        ),
+    ],
+)
+def test_a_merge_with_a_persons_sign_off_passes(
+    trailers: Sequence[str],
+) -> None:
+    """One sign-off of a person is what the merge must carry."""
+    merge = make("Merge pull request #1", trailers=trailers, parents=["a", "b"])
+    assert commits.merge_signoff_problem(merge) is None
+
+
+@pytest.mark.parametrize(
+    ("trailers", "found"),
+    [
+        pytest.param([], "none", id="no trailer"),
+        pytest.param([ASSISTED], "none", id="only Assisted-by"),
+        pytest.param(
+            ["Signed-off-by: dependabot[bot] <support@github.com>"],
+            "dependabot[bot] <support@github.com>",
+            id="a bot",
+        ),
+        pytest.param(
+            ["Signed-off-by: Claude <noreply@anthropic.com>"],
+            "Claude <noreply@anthropic.com>",
+            id="the assistant",
+        ),
+        pytest.param(
+            ["Signed-off-by: Somebody <NoReply@Anthropic.com>"],
+            "Somebody <NoReply@Anthropic.com>",
+            id="the assistant's address under another name",
+        ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester"], "Ada Tester", id="no e-mail address"
+        ),
+        pytest.param(
+            [
+                "Signed-off-by: github-actions[bot] <a@b.example>",
+                "Signed-off-by: Claude <noreply@anthropic.com>",
+            ],
+            "github-actions[bot] <a@b.example>; Claude <noreply@anthropic.com>",
+            id="a bot and the assistant",
+        ),
+    ],
+)
+def test_a_merge_without_a_persons_sign_off_fails(
+    trailers: Sequence[str], found: str
+) -> None:
+    """A bot's or the assistant's sign-off is not a person's."""
+    merge = make("Merge pull request #1", trailers=trailers, parents=["a", "b"])
+    assert commits.merge_signoff_problem(merge) == (
+        '0123456789ab "Merge pull request #1": no Signed-off-by: trailer of a '
+        f"person (found: {found}); a merge on main carries the sign-off of "
+        "the person who merged it (ADR 0010)"
+    )
+
+
+def test_merge_signoff_reads_the_merge_commit(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A real merge commit is read from the repository.
+
+    Exit status 1 without a sign-off; exit status 0 once the person who
+    merged has signed off.
+    """
+    start(repo)
+    repo.git("checkout", "--quiet", "-b", "work")
+    by_assistant(repo, "docs: assisted work", {"docs/w.md": "w\n"})
+    repo.git("checkout", "--quiet", "main")
+    repo.git(
+        "merge", "--quiet", "--no-ff", "-m", "Merge pull request #1", "work"
+    )
+    unsigned = repo.head()
+    arguments = ["merge-signoff", "--root", str(repo.root), "--commit"]
+    assert commits.main([*arguments, unsigned]) == 1
+    assert capsys.readouterr().out.startswith(
+        f'{short(unsigned)} "Merge pull request #1": no Signed-off-by: trailer'
+    )
+    repo.git(
+        "commit",
+        "--quiet",
+        "--amend",
+        "-m",
+        "Merge pull request #1",
+        "-m",
+        SIGNED_OFF,
+    )
+    signed = repo.head()
+    assert commits.load_commit(repo.root, signed).is_merge
+    assert commits.main([*arguments, "HEAD"]) == 0
+    assert capsys.readouterr().out == (
+        f'commits: {short(signed)} "Merge pull request #1" carries a person\'s '
+        "sign-off\n"
+    )
+
+
+# --- either object format ---
+
+
+@pytest.mark.parametrize("object_format", ["sha1", "sha256"])
+def test_the_gates_work_with_either_object_format(
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+    object_format: str,
+) -> None:
+    """Nothing depends on the length of an object name."""
+    repo = GitRepo(tmp_path / object_format, object_format)
+    base = start(repo)
+    assert len(base) == {"sha1": 40, "sha256": 64}[object_format]
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    head = by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    span = ["--root", str(repo.root), "--base", base, "--head", head]
+    assert commits.main(["check", *span]) == 0
+    assert commits.main(["replay", *span, "--command", PYTHON]) == 0
+    assert (
+        commits.main(
+            ["merge-signoff", "--root", str(repo.root), "--commit", head]
+        )
+        == 0
+    )
+    assert f"red then green: {short(head)} " in capsys.readouterr().out
+
+
+def test_the_module_runs_as_a_script(
+    repo: GitRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``python -m devtools.commits`` exits with the status of ``main``."""
+    start(repo)
+    repo.commit("docs: unsigned")
+    monkeypatch.chdir(repo.root)
+    monkeypatch.setattr(
+        sys, "argv", ["commits", "merge-signoff", "--commit", "HEAD"]
+    )
+    monkeypatch.delitem(sys.modules, "devtools.commits")
+    with pytest.raises(SystemExit) as raised:
+        runpy.run_module("devtools.commits", run_name="__main__")
+    assert raised.value.code == 1
