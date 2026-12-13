@@ -140,11 +140,57 @@ def test_other_files_and_untracked_files_are_not_read(repo: GitRepo) -> None:
         pytest.param(f"is{WORD.title()}", id="camel case"),
         pytest.param(f"2{WORD}", id="digit prefix"),
         pytest.param(f"{WORD}2", id="digit suffix"),
+        pytest.param(f"un\u200b{WORD}", id="prefix behind a zero-width space"),
+        pytest.param(f"{WORD}\u2060ness", id="suffix behind a word joiner"),
     ],
 )
 def test_only_whole_words_count(repo: GitRepo, text: str) -> None:
-    """A word run together with letters or digits is not a use."""
+    """A word run together with letters or digits is not a use.
+
+    An invisible character between them does not part them: a reader sees
+    one longer word.
+    """
     assert check(repo, {"doc.md": text + "\n"}) == []
+
+
+INVISIBLE = [
+    pytest.param("\u00ad", id="a soft hyphen"),
+    pytest.param("\u200b", id="a zero-width space"),
+    pytest.param("\u200c", id="a zero-width non-joiner"),
+    pytest.param("\u200d", id="a zero-width joiner"),
+    pytest.param("\u2060", id="a word joiner"),
+    pytest.param("\ufeff", id="a zero-width no-break space"),
+]
+
+
+@pytest.mark.parametrize("invisible", INVISIBLE)
+def test_an_invisible_character_does_not_hide_a_word(
+    repo: GitRepo, invisible: str
+) -> None:
+    """Characters that show nothing are removed before the words are sought.
+
+    A word with one inside it, or with one before or after it, is the word
+    a reader sees, and the message quotes it as the reader sees it.
+    """
+    inside = WORD[:3] + invisible + WORD[3:]
+    text = f"It is {inside}.\n{invisible}{WORD}{invisible} too.\n"
+    assert uses(check(repo, {"doc.md": text})) == [
+        f'doc.md:1: "{WORD}"',
+        f'doc.md:2: "{WORD}"',
+    ]
+
+
+def test_invisible_characters_do_not_move_the_line_of_a_use(
+    repo: GitRepo,
+) -> None:
+    """Removing them takes no line break away, so the line is still right."""
+    text = (
+        "\ufeffOne.\n"
+        "\u200b\u200c\u200d\n"
+        "\u2060\n"
+        f"It is {WORD[:2]}\u00ad{WORD[2:]}.\n"
+    )
+    assert uses(check(repo, {"doc.md": text})) == [f'doc.md:4: "{WORD}"']
 
 
 @pytest.mark.parametrize(
@@ -177,26 +223,62 @@ def test_three_of_the_words_are_written_with_a_hyphen() -> None:
 
 @pytest.mark.parametrize("word", HYPHENATED)
 @pytest.mark.parametrize(
-    "joint",
+    ("joint", "shown"),
     [
-        pytest.param(" ", id="a space"),
-        pytest.param("", id="nothing"),
-        pytest.param(" - ", id="a spaced hyphen"),
-        pytest.param("\u2010", id="the hyphen U+2010"),
-        pytest.param("\u2011", id="a non-breaking hyphen"),
-        pytest.param("\u2013", id="an en dash"),
-        pytest.param("\u2014", id="an em dash"),
-        pytest.param("\u2212", id="a minus sign"),
-        pytest.param("\u00ad", id="a soft hyphen"),
+        pytest.param(" ", " ", id="a space"),
+        pytest.param("", "", id="nothing"),
+        pytest.param(" - ", " - ", id="a spaced hyphen"),
+        pytest.param("\t", " ", id="a tab"),
+        pytest.param("\u00a0", " ", id="a non-breaking space"),
+        pytest.param("_", "_", id="an underscore"),
+        pytest.param("\u2010", "\u2010", id="the hyphen U+2010"),
+        pytest.param("\u2011", "\u2011", id="a non-breaking hyphen"),
+        pytest.param("\u2012", "\u2012", id="a figure dash"),
+        pytest.param("\u2013", "\u2013", id="an en dash"),
+        pytest.param("\u2014", "\u2014", id="an em dash"),
+        pytest.param("\u2015", "\u2015", id="a horizontal bar"),
+        pytest.param("\u2212", "\u2212", id="a minus sign"),
+        pytest.param("\u058a", "\u058a", id="the Armenian hyphen"),
+        pytest.param("\ufe63", "\ufe63", id="a small hyphen-minus"),
+        pytest.param("\uff0d", "\uff0d", id="a fullwidth hyphen-minus"),
+        *(
+            pytest.param(invisible.values[0], "", id=invisible.id)
+            for invisible in INVISIBLE
+        ),
     ],
 )
 def test_a_hyphenated_word_is_a_use_however_it_is_joined(
-    repo: GitRepo, word: str, joint: str
+    repo: GitRepo, word: str, joint: str, shown: str
 ) -> None:
-    """A space, no hyphen at all or another dash make the same claim."""
-    written = word.replace("-", joint).upper()
-    problems = check(repo, {"doc.md": f"It is {written}.\n"})
-    assert uses(problems) == [f'doc.md:1: "{written}"']
+    """A space, no hyphen at all or another dash make the same claim.
+
+    So does an underscore, as in an identifier, and a joint a reader cannot
+    see. The message quotes the word as a reader sees it: white space as
+    one space, invisible characters left out.
+    """
+    first, second = word.upper().split("-")
+    problems = check(repo, {"doc.md": f"It is {first}{joint}{second}.\n"})
+    assert uses(problems) == [f'doc.md:1: "{first}{shown}{second}"']
+
+
+@pytest.mark.parametrize("word", HYPHENATED)
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("is_{first}_{second} = True", id="identifier"),
+        pytest.param("{FIRST}_{SECOND} = 1", id="constant"),
+        pytest.param("__{first}__-{second}", id="emphasis on one half"),
+    ],
+)
+def test_a_hyphenated_word_in_an_identifier_is_a_use(
+    repo: GitRepo, word: str, text: str
+) -> None:
+    """An underscore joins the halves as a hyphen would."""
+    first, second = word.split("-")
+    written = text.format(
+        first=first, second=second, FIRST=first.upper(), SECOND=second.upper()
+    )
+    assert len(uses(check(repo, {"probe.py": written + "\n"}))) == 1
 
 
 @pytest.mark.parametrize("word", HYPHENATED)
@@ -214,6 +296,47 @@ def test_a_hyphenated_word_wrapped_over_two_lines_is_a_use(
         f'doc.md:1: "{first}- {second}"',
         f'doc.md:3: "{first} {second}"',
     ]
+
+
+@pytest.mark.parametrize("word", HYPHENATED)
+@pytest.mark.parametrize(
+    "joint",
+    [
+        pytest.param("\r\n", id="a Windows line break"),
+        pytest.param("\n\u00a0\u00a0", id="indented with non-breaking spaces"),
+        pytest.param(" \u2014\r\n\t", id="a dash, a line break and a tab"),
+        pytest.param("_\n_", id="underscores either side of the break"),
+    ],
+)
+def test_one_line_break_in_the_joint_is_a_use(
+    repo: GitRepo, word: str, joint: str
+) -> None:
+    """Any one line break, with spaces or dashes around it, joins halves."""
+    first, second = word.split("-")
+    text = f"Intro.\nIt is {first}{joint}{second}.\n"
+    found = uses(check(repo, {"doc.md": text}))
+    assert len(found) == 1
+    assert found[0].startswith("doc.md:2: ")
+
+
+@pytest.mark.parametrize("word", HYPHENATED)
+@pytest.mark.parametrize(
+    "joint",
+    [
+        pytest.param("\n\n", id="a blank line"),
+        pytest.param("-\n   \n", id="a hyphen, then a line of spaces"),
+        pytest.param("\r\n\r\n", id="a blank line, Windows line breaks"),
+        pytest.param("\n\u00a0\n", id="a line of a non-breaking space"),
+        pytest.param("\n\n\n\n  ", id="several blank lines"),
+    ],
+)
+def test_a_blank_line_between_the_halves_is_not_a_use(
+    repo: GitRepo, word: str, joint: str
+) -> None:
+    """A paragraph or heading ends at a blank line; the halves are apart."""
+    first, second = word.split("-")
+    text = f"A {first}{joint}{second} of the bound.\n"
+    assert check(repo, {"doc.md": text}) == []
 
 
 @pytest.mark.parametrize("word", HYPHENATED)
@@ -288,6 +411,24 @@ def test_a_sentence_wrapped_over_lines_matches(repo: GitRepo) -> None:
     assert (
         check(repo, {"doc.md": wrapped + "\n"}, entry("doc.md", sentence)) == []
     )
+
+
+@pytest.mark.parametrize("invisible", INVISIBLE)
+def test_invisible_characters_are_ignored_in_the_file_and_the_list(
+    repo: GitRepo, invisible: str
+) -> None:
+    """A listed sentence matches whichever side has invisible characters.
+
+    They are removed from the file and from the listed fragment alike, so
+    one hidden in the word or around it neither breaks the match nor slips
+    a use past it.
+    """
+    inv = invisible
+    in_file = f"Not inde{inv}pendently {WORD[:3]}{inv}{WORD[3:]}{inv}."
+    in_list = f"Not indepen{inv}dently {WORD[:4]}{inv}{WORD[4:]}."
+    files = {"a.md": in_file + "\n", "b.md": DISCLAIMER + "\n"}
+    listed = [entry("a.md", DISCLAIMER), entry("b.md", in_list)]
+    assert check(repo, files, *listed) == []
 
 
 def test_an_entry_does_not_match_inside_longer_words(repo: GitRepo) -> None:
@@ -397,6 +538,11 @@ def test_a_file_that_is_not_utf8_is_reported(repo: GitRepo) -> None:
             entry("a.md", f"__{WORD}__ _{OTHER}_"),
             ":1: the text must be the sentence or line fragment",
             id="bare words and underscores",
+        ),
+        pytest.param(
+            entry("a.md", f"\u200b{WORD[:2]}\u00ad{WORD[2:]}\u2060"),
+            ":1: the text must be the sentence or line fragment",
+            id="bare word and invisible characters",
         ),
         pytest.param(
             entry("a.md", "No such word here."),
