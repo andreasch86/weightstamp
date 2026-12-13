@@ -123,13 +123,34 @@ which is why this record is accepted without a ruling.
   and that the report fails below the threshold.
 * The `test` job runs the whole suite with the gate on Linux, macOS and
   Windows.
-* The same file holds pytest's options in `pyproject.toml` to `--cov` and
-  to `--cov-config=pyproject.toml`, and fails if a `.coveragerc`, a
-  `setup.cfg` or a `tox.ini` exists: coverage.py would read the first of
-  those before `pyproject.toml`, and with it a different policy.
-* Not checked by a test: the command in the workflow. That the `test` job
-  runs plain `pytest`, and so with those options, is caught by review, not
-  by the build.
+* The same file holds pytest's options to `--cov` and to
+  `--cov-config=pyproject.toml`, both as `pyproject.toml` writes them and as
+  they are in force in the run, so an `-o addopts=...` on the command line
+  fails too. It fails if any of seven files exists at the root of the
+  repository. pytest would read a `pytest.toml`, `.pytest.toml`,
+  `pytest.ini` or `.pytest.ini` in place of `pyproject.toml`: one of them,
+  even empty, replaced every option, `--cov` among them, and the whole
+  suite passed with nothing measured (found in the review of 2026-12-13).
+  coverage.py reads a `.coveragerc`, `setup.cfg` or `tox.ini` when it is
+  not told which file to use, and would again if `--cov-config` went.
+* `tests/conftest.py` stops every run before any test is collected when
+  pytest has read its settings from a file other than the repository's
+  `pyproject.toml`. It looks at the file pytest read, not at whether
+  coverage is measured, so the replay's runs with `--no-cov` are not
+  affected. A test runs pytest with each of the four files and expects
+  the stop.
+* Not checked by the build: the command in the workflow. The `test` job
+  runs plain `pytest`; with nothing added to it, pytest either takes the
+  options above from `pyproject.toml` or stops, save for the case in the
+  next point. That nothing is added, no `--no-cov`, no `-c` and no
+  `PYTEST_ADDOPTS`, is caught by review, not by the build.
+* Not checked by the build either: a stray settings file that also keeps
+  `tests/conftest.py` from being loaded, for example by moving pytest's
+  `--confcutdir` below `tests/`, and that narrows the tests collected so
+  that `test_coverage_policy.py` is not among them. Such a file passes
+  every gate with coverage off. It is a new file at the root of the
+  repository, plain to see in the pull request, and review is what
+  catches it.
 
 ## Pros and cons of the options
 
@@ -144,6 +165,13 @@ which is why this record is accepted without a ruling.
 
 * The settings and the reason for leaving the constant-condition list alone
   are recorded beside the configuration in `pyproject.toml`.
+* Corrected on 2026-12-13, after a second review of the pipeline: the
+  Confirmation had said that the `test` job, by running plain `pytest`,
+  ran with the options in `pyproject.toml`, and named only the files
+  coverage.py reads. A settings file of pytest's own at the root switched
+  the gate off with every test passing. The check in `tests/conftest.py`
+  and the four further file names now stop such a file; the two limits
+  that remain are stated above. The policy itself is unchanged.
 * Related: ADR 0001 (tooling and jobs), ADR 0010 (the replay of test
   commits), plan section 7 (testing).
 * References: [R-COVERAGE] for the built-in exclusions and for the two

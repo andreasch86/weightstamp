@@ -1,5 +1,5 @@
 ---
-status: accepted (owner's rulings of 2026-12-09 and 2026-12-13); wording approved with the plan on 2026-12-13
+status: accepted (owner's rulings of 2026-12-09 and 2026-12-13); wording approved with the plan on 2026-12-13; rules 2, 4 and 5 amended the same day after the pipeline review, put to the owner with pull request 60 (see More information)
 date: 2026-12-13
 decision-makers: project owner
 consulted: —

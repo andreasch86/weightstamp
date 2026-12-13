@@ -118,7 +118,11 @@ pytest cannot import as failing, whatever the reason, and code under
 
 Coverage is 100 % of lines and branches, with no exclusions of any kind:
 `# pragma: no cover` has no effect, and there is no list of omitted files
-(decision record [0009](docs/decisions/0009-coverage-policy.md)).
+(decision record [0009](docs/decisions/0009-coverage-policy.md)). pytest
+takes its settings from `pyproject.toml` alone. Given a `pytest.toml`,
+`.pytest.toml`, `pytest.ini` or `.pytest.ini` at the root, it would read
+that file instead and drop the coverage gate, so `tests/conftest.py` then
+stops the run before any test is collected.
 
 ## Commit messages
 
@@ -177,6 +181,16 @@ Dependabot's own uv may be older than the uv this project requires; while
 it is, its updates of the Python tools do not arrive, and they are made by
 hand with `uv lock --upgrade-package <name>`. Its log is under
 *Insights → Dependency graph → Dependabot*.
+
+Three pins in the workflows are out of Dependabot's sight and are moved by
+hand. uv is pinned by its version, in `pyproject.toml` and the workflows,
+and by the SHA-256 of each release archive the workflows download. The
+`secrets` job builds gitleaks from the commit its release tag names. The
+Go release that builds it is pinned by its version and by the SHA-256 of
+its archive for Linux on x86-64: take the value from go.dev's list of
+releases, check it against the archive you download yourself, and change
+the version and the checksum together. The jobs refuse an archive whose
+checksum does not match.
 
 ## Wording
 

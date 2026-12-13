@@ -29,7 +29,8 @@ are admitted, and the list of jobs says which exist and which wait for a
 later decision record. It was amended again the same day, after the review
 of the pipeline: uv is pinned by checksum as well as by version, and the
 record says what uv's own cooldown does to a security fix and what is
-known about Dependabot's uv.
+known about Dependabot's uv. After a second review, the same day, the Go
+release that builds gitleaks is pinned by checksum and version too.
 
 ## Decision drivers
 
@@ -105,7 +106,18 @@ Adopt the "Chosen" column. Points that need saying beyond the table:
   at the commit its release tag names [R-GITLEAKS], and there is no
   gitleaks hook yet: until there is, what stands between a secret and a
   public push is GitHub's push protection alone, and the job finds the rest
-  before a merge, not before a push.
+  before a merge, not before a push. The Go release that builds it is
+  held to the same rule. The job downloads it from go.dev and checks the
+  archive against a SHA-256 written in the workflow before anything in it
+  runs; the value is the one go.dev publishes for that archive, and the
+  archive fetched when the pin was set hashed to the same [R-GO-RELEASES].
+  `actions/setup-go`, read at v7.1.0, is not used: it checks no checksum
+  of the archive it downloads. The release chosen, 1.27.5, was the newest
+  on 2026-12-13; Go supports each major release until two newer ones
+  exist, and gitleaks asks for 1.24.11 or later. The build runs with
+  `GOTOOLCHAIN=local`, so the go command fetches no other toolchain.
+  Dependabot sees none of these pins: the gitleaks commit, the Go version
+  and its checksum are moved by hand, the version and checksum together.
 * **Ruff follows upstream's settings where upstream has one** — 80 columns,
   Google-style docstrings, one import per line, no relative imports [R-MT]
   — so that a piece offered upstream needs no reformatting.
@@ -174,7 +186,10 @@ Adopt the "Chosen" column. Points that need saying beyond the table:
   action's inputs were read at that commit [R-ACTIONS-PINNED]. uv itself
   is pinned by version and by the SHA-256 of its release archive for each
   kind of runner, written in the workflows; the action that installs it
-  accepts no archive without a checksum.
+  accepts no archive without a checksum. The Go release that builds
+  gitleaks is pinned the same way, by version and by the SHA-256 of its
+  archive, which `sha256sum --check` compares before the archive is
+  unpacked.
 * **`main` is protected** by a ruleset: changes arrive by pull request, the
   `ci-gate` check is required, and the owner merges [R-GH-BRANCHES],
   [R-GH-RULESETS]. Standard runners are free for public repositories
@@ -220,7 +235,13 @@ skipped because it runs on pull requests only; the single required check).
 
 Workflow `codeql.yml`, on pull requests, on pushes to `main` and weekly:
 CodeQL for the Python code and for the workflows themselves. It reports
-through code scanning, not through `ci-gate`.
+through code scanning, not through `ci-gate`. In a public repository,
+GitHub disables a workflow that has a schedule after 60 days without
+activity, and a disabled workflow is not triggered
+[R-GH-DISABLE-WORKFLOWS]; whether this one's runs on pull requests and
+pushes stop as well is not documented, so if code-scanning results stop
+appearing on pull requests, the workflow's page is the first place to
+look.
 
 Workflow `main-signoff.yml`, on every push to `main`: `merge-sign-off`
 (fails if the pushed commit lacks a person's `Signed-off-by`; a check after
