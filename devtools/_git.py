@@ -15,9 +15,17 @@
 """The one place the gates call the Git command line."""
 
 from collections.abc import Sequence
+import os
 import pathlib
 import shutil
 import subprocess
+from typing import Final
+
+
+# Git translates its messages where its translations are installed; the C
+# locale keeps them in English, so that a gate can read them. GNU gettext
+# leaves LANGUAGE alone under the C locale; it is emptied all the same.
+_LOCALE: Final = {"LC_ALL": "C", "LANGUAGE": ""}
 
 
 class GitError(Exception):
@@ -26,6 +34,9 @@ class GitError(Exception):
 
 def run(arguments: Sequence[str], cwd: pathlib.Path) -> str:
     """Runs Git and returns what it wrote to standard output.
+
+    Git runs in the C locale, so that its messages are in English whatever
+    the caller's language; the rest of the environment is passed on.
 
     Args:
         arguments: The arguments after ``git``.
@@ -52,6 +63,7 @@ def run(arguments: Sequence[str], cwd: pathlib.Path) -> str:
             check=False,
             encoding="utf-8",
             errors="replace",
+            env={**os.environ, **_LOCALE},
         )
     except OSError as error:
         raise GitError(f"git could not be started in {cwd}: {error}") from error
