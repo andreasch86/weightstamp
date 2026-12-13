@@ -348,12 +348,21 @@ def test_an_undefined_reference_tag_fails() -> None:
         pytest.param("[(R-NOPE)]", id="tag in parentheses"),
         pytest.param("[R-NOPE\u00a73]", id="tag run into a section sign"),
         pytest.param("[R-ONE,R-NOPE's]", id="tag and an apostrophe"),
+        pytest.param("[R-ONE/R-NOPE]", id="two tags, slash"),
+        pytest.param("[R-ONE; R-TWO-2/R-NOPE p. 3]", id="slash in company"),
+        pytest.param(
+            "[R-NOPE, see https://example.org/x]", id="tag and a web address"
+        ),
     ],
 )
 def test_a_tag_is_checked_wherever_it_stands_in_square_brackets(
     citation: str,
 ) -> None:
-    """Company inside the brackets does not hide an undefined tag."""
+    """Company inside the brackets does not hide an undefined tag.
+
+    Nor does a slash before it, as in two references cited together, or a
+    web address beside it.
+    """
     assert problems(f"As {citation} says.\n") == [
         (1, "reference tag [R-NOPE] is not in docs/references.md")
     ]
@@ -366,6 +375,7 @@ def test_defined_tags_pass_in_company() -> None:
     """
     assert problems("[R-ONE, R-TWO-2] and [R-ONE \u00a73; p. 2].\n") == []
     assert problems("[R-ONE: p. 2], [R-TWO-2.] and [(R-ONE)].\n") == []
+    assert problems("[R-ONE/R-TWO-2] and [R-ONE, see https://x.org].\n") == []
 
 
 @pytest.mark.parametrize(
@@ -434,9 +444,14 @@ def test_tags_in_code_are_not_checked() -> None:
 
 
 def test_other_square_brackets_are_not_tags() -> None:
-    """Only ``[R-`` followed by a name is a reference tag."""
+    """Only ``[R-`` followed by a name is a reference tag.
+
+    A name inside a web address - a run of characters without white space
+    that holds ``://`` - is part of the address, not a tag.
+    """
     assert problems("[x] [R] [R-] [R- x] [RFC-1] [ R-ONE ]\n") == []
     assert problems("[XR-1] [a-R-NOPE] [https://example.org/R-NOPE]\n") == []
+    assert problems("[see https://example.org/a/R-NOPE/b and x]\n") == []
 
 
 def test_the_defined_tags_are_the_first_column_of_the_tables() -> None:
