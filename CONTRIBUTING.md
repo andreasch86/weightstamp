@@ -185,11 +185,16 @@ can promise. The words "certified", "compliant", "compliance", "validated",
 "audited", "quantum-proof", "future-proof", "unbreakable" and
 "military-grade" fail the build wherever they appear, unless the sentence is
 a disclaimer listed word for word in `wording-allow.toml`. That holds for a
-word between underscores, in prose or in an identifier, and for the three
-hyphenated words written with a space, with another dash or with no hyphen
-at all. For a standard, write "designed to align with"; for another
-project, "compatible with". Nothing may suggest that the upstream projects
-have reviewed or endorsed this one.
+word between underscores, in prose or in an identifier, and for a word with
+a character inside it that shows nothing, such as a soft hyphen or a
+zero-width space. It holds for the three hyphenated words written with a
+space, an underscore, another dash, one line break or no hyphen at all,
+though not with a blank line between the halves. So honest phrases fail
+too: "a future proof of the bound" is read as the claim, and must be
+reworded, for example as "a later proof of the bound". The allow-list is
+not for such phrases. For a standard, write "designed to align with"; for
+another project, "compatible with". Nothing may suggest that the upstream
+projects have reviewed or endorsed this one.
 
 ## Running the gates locally
 
@@ -239,8 +244,11 @@ there, and only there.
 The documents check reads the forms these documents use; it is not a
 Markdown parser. Start every table row with `|`, keep code fences out of
 block quotes, and write a link either inline or with a definition of its
-label in the same file. The module `devtools/docscheck.py` lists what it
-does not see.
+label in the same file. It reads the lines of a paragraph as one, so a
+group of tags, a reference-style link or an HTML element may be wrapped
+over several lines. A tag ends where its name ends, so `[R-DCO: section 1]`
+cites `R-DCO`, and an empty `href` or `src` is a link within the same page.
+The module `devtools/docscheck.py` lists what it does not see.
 
 zizmor runs with `--offline` everywhere. Left to itself it goes online
 whenever a GitHub token is in the environment, and would then run audits

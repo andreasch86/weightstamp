@@ -20,8 +20,9 @@
 # entry names the file (`path`; a glob pattern in which `*` also matches
 # `/`) and the exact sentence or line fragment around the word (`text`;
 # any run of white space matches any white space, so a sentence wrapped
-# over two lines is written here on one), and says why that sentence is not
-# a claim (`reason`).
+# over two lines is written here on one, and characters that show nothing,
+# such as a soft hyphen or a zero-width space, are ignored here and in the
+# file alike), and says why that sentence is not a claim (`reason`).
 #
 # Every entry must be in use: one that no longer covers a forbidden word
 # fails the check, so remove an entry when its sentence goes. A bare word is
@@ -29,7 +30,9 @@
 #
 # Add an entry only for a disclaimer, for a statement of the rule itself, or
 # for someone else's wording that is quoted as such. A sentence that makes
-# one of these claims about the project is reworded, not listed.
+# one of these claims about the project is reworded, not listed; so is an
+# honest phrase in which the two halves of a hyphenated word happen to
+# stand side by side.
 
 # --- the licence header ---
 
@@ -91,6 +94,11 @@ reason = "Describes this check: the words are named as the words it fails on."
 path = "CONTRIBUTING.md"
 text = '''The words "certified", "compliant", "compliance", "validated", "audited", "quantum-proof", "future-proof", "unbreakable" and "military-grade" fail the build wherever they appear'''
 reason = "States the wording rule for contributors: the words are named as the words the check fails on."
+
+[[allow]]
+path = "CONTRIBUTING.md"
+text = '''So honest phrases fail too: "a future proof of the bound" is read as the claim, and must be reworded'''
+reason = "States the wording rule for contributors: it quotes an honest phrase that the check refuses, to say that such a phrase must be reworded. It is not a claim about this project."
 
 [[allow]]
 path = "docs/decisions/0002-cryptographic-library.md"
