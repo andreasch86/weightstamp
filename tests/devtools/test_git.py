@@ -14,8 +14,11 @@
 
 """Tests for the gates' wrapper around the Git command line."""
 
+from collections.abc import Sequence
 import pathlib
 import shutil
+import subprocess
+from typing import Any
 
 import pytest
 
@@ -32,6 +35,34 @@ def test_run_raises_on_a_failing_command(tmp_path: pathlib.Path) -> None:
     """A non-zero exit status becomes an error that quotes Git."""
     with pytest.raises(_git.GitError, match="rev-parse HEAD failed"):
         _git.run(["rev-parse", "HEAD"], tmp_path)
+
+
+def test_run_reads_git_in_the_c_locale(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Git runs in the C locale, so that its messages are in English.
+
+    Git translates its messages into the user's language where its
+    translations are installed, and a gate that looks for one of them, as
+    the replay does when it removes a worktree, would not find it. The
+    rest of the environment is passed on as it is.
+    """
+    environments: list[dict[str, str]] = []
+    real = subprocess.run
+
+    def run(command: Sequence[str], **options: Any) -> Any:
+        environments.append(options.get("env") or {})
+        return real(command, **options)
+
+    monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
+    monkeypatch.setenv("LANGUAGE", "de")
+    monkeypatch.setenv("WEIGHTSTAMP_TEST_VARIABLE", "passed on")
+    monkeypatch.setattr(subprocess, "run", run)
+    assert _git.run(["--version"], tmp_path).startswith("git version")
+    [environment] = environments
+    assert environment["LC_ALL"] == "C"
+    assert environment["LANGUAGE"] == ""
+    assert environment["WEIGHTSTAMP_TEST_VARIABLE"] == "passed on"
 
 
 def test_run_raises_when_git_is_missing(
