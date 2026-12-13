@@ -184,6 +184,27 @@ def write_bom(
     return path
 
 
+def write_lock(
+    directory: pathlib.Path,
+    *packages: tuple[str, str],
+    project: str = 'editable = "."',
+) -> pathlib.Path:
+    """Writes a lockfile as uv does: the project, then the given packages."""
+    tables = [
+        "version = 1\nrevision = 5\n",
+        '[[package]]\nname = "weightstamp"\nversion = "0.1.0.dev0"\n'
+        f"source = {{ {project} }}\n",
+    ]
+    tables += [
+        f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
+        'source = { registry = "https://pypi.org/simple" }\n'
+        for name, version in packages
+    ]
+    path = directory / "uv.lock"
+    path.write_text("\n".join(tables), encoding="utf-8")
+    return path
+
+
 @pytest.fixture
 def policy_file(tmp_path: pathlib.Path) -> pathlib.Path:
     """The test policy, written to a file."""
@@ -1265,6 +1286,275 @@ def test_check_cannot_run_without_its_inputs(
     )
 
 
+# --- the lockfile beside the bill of materials ---
+
+
+def test_the_locked_packages_are_read_without_the_project(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Name and version of everything locked that comes from elsewhere."""
+    lock = write_lock(
+        tmp_path, ("zipp", "3.0"), ("attrs", "24.1"), ("Attrs", "23.0")
+    )
+    assert licences.read_lock(lock) == [
+        ("Attrs", "23.0"),
+        ("attrs", "24.1"),
+        ("zipp", "3.0"),
+    ]
+    virtual = write_lock(tmp_path, ("attrs", "24.1"), project='virtual = "."')
+    assert licences.read_lock(virtual) == [("attrs", "24.1")]
+
+
+def test_a_package_from_another_directory_is_not_the_project(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Only the source ``.`` is the project itself."""
+    lock = write_lock(tmp_path, project='editable = "vendor/thing"')
+    assert licences.read_lock(lock) == [("weightstamp", "0.1.0.dev0")]
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        pytest.param("version = ", "cannot be read", id="not TOML"),
+        pytest.param(
+            'allowed = ["MIT"]\n',
+            "holds no [[package]] table: is it a uv lockfile?",
+            id="another file",
+        ),
+        pytest.param(
+            "package = 1\n", "holds no [[package]] table", id="not a list"
+        ),
+        pytest.param(
+            "package = [1]\n", "package 1 has no name", id="not a table"
+        ),
+        pytest.param(
+            '[[package]]\nversion = "1.0"\n',
+            "package 1 has no name",
+            id="no name",
+        ),
+        pytest.param(
+            '[[package]]\nname = "a"\nversion = "1"\n[[package]]\nname = "b"\n',
+            "package 2 (b) has no version",
+            id="no version",
+        ),
+        pytest.param(
+            '[[package]]\nname = "b"\nversion = 2\nsource = "x"\n',
+            "package 1 (b) has no version",
+            id="version not text",
+        ),
+    ],
+)
+def test_a_malformed_lockfile_is_refused(
+    tmp_path: pathlib.Path, content: str, message: str
+) -> None:
+    """A file that is not a uv lockfile is an error, not an empty list."""
+    path = tmp_path / "uv.lock"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(licences.LockError) as raised:
+        licences.read_lock(path)
+    assert message in str(raised.value)
+
+
+def test_a_missing_lockfile_is_refused(tmp_path: pathlib.Path) -> None:
+    """Asked to compare with a lockfile, the gate needs one."""
+    with pytest.raises(licences.LockError, match="cannot be read"):
+        licences.read_lock(tmp_path / "uv.lock")
+
+
+def absent(
+    policy: licences.Policy,
+    *locked: tuple[str, str],
+    installed: tuple[tuple[str, str], ...] = (),
+) -> list[licences.Verdict]:
+    """Judges the locked packages against an environment of MIT packages."""
+    components = [
+        licences.Component(name, version, (("id", "MIT"),), "")
+        for name, version in installed
+    ]
+    return licences.judge_locked(locked, components, policy)
+
+
+def test_a_locked_package_in_the_bill_of_materials_needs_nothing_more(
+    policy: licences.Policy,
+) -> None:
+    """It is judged already; names are compared as the package index does."""
+    installed = (("attrs", "24.1"), ("typing_extensions", "4.15"))
+    locked = (("Attrs", "24.1"), ("typing-extensions", "4.15"))
+    assert absent(policy, *locked, installed=installed) == []
+
+
+def test_a_locked_package_outside_the_bill_of_materials_fails(
+    policy: licences.Policy,
+) -> None:
+    """A package installed only on another platform was never judged."""
+    (verdict,) = absent(
+        policy,
+        ("attrs", "24.1"),
+        ("wincolour", "0.4"),
+        installed=(("attrs", "24.1"),),
+    )
+    assert verdict.component == licences.Component("wincolour", "0.4", (), "")
+    assert verdict.licence is None
+    assert verdict.problem == (
+        "is locked but is not in the bill of materials, which describes one "
+        "platform, so its licence has not been judged, and the policy "
+        "records no manual determination for it: inspect it and record one "
+        "(ADR 0004, rule 4)"
+    )
+
+
+def test_another_version_than_the_one_installed_was_not_judged(
+    policy: licences.Policy,
+) -> None:
+    """The bill of materials speaks only for the version it holds."""
+    (verdict,) = absent(
+        policy, ("attrs", "25.0"), installed=(("attrs", "24.1"),)
+    )
+    assert verdict.component.version == "25.0"
+    assert verdict.problem is not None
+
+
+def test_a_determination_stands_in_for_the_bill_of_materials(
+    policy: licences.Policy,
+) -> None:
+    """A recorded inspection of that very version judges the package."""
+    (verdict,) = absent(policy, ("Grimp", "3.20"))
+    assert verdict.problem is None
+    assert verdict.licence == "BSD-2-Clause"
+    assert verdict.determination == policy.determinations["grimp"]
+    assert verdict.component == licences.Component(
+        "Grimp", "3.20", (("name", BSD_NAME),), ""
+    )
+
+
+def test_a_determination_for_another_version_does_not_stand_in(
+    policy: licences.Policy,
+) -> None:
+    """The locked version is the one that has to have been inspected."""
+    (verdict,) = absent(policy, ("grimp", "4.0"))
+    assert verdict.licence is None
+    assert verdict.problem == (
+        "is locked but is not in the bill of materials, which describes one "
+        "platform, and the manual determination of 2026-12-13 is for grimp "
+        "3.20: inspect this release and record the determination again "
+        "(ADR 0004, rule 4)"
+    )
+
+
+def test_a_locked_package_is_held_to_the_same_rule(
+    policy: licences.Policy,
+) -> None:
+    """A determination says what the licence is; the rule decides."""
+    refused, excepted, misjudged = absent(
+        policy,
+        ("copyleft", "1.0"),
+        ("sigstore_models", "0.0.8"),
+        ("misjudged", "1.0"),
+    )
+    assert refused.problem is not None
+    assert "licence GPL-3.0-only is outside the rule" in refused.problem
+    assert excepted.problem is None
+    assert excepted.exception == policy.exceptions["sigstore-models"]
+    assert misjudged.problem == (
+        f'MIT is not a licence that "{BSD_NAME}" can denote'
+    )
+
+
+def test_check_compares_the_lockfile_with_the_bill_of_materials(
+    tmp_path: pathlib.Path,
+    policy_file: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """With ``--lock``, a locked package nobody judged fails the gate."""
+    bom = write_bom(tmp_path, component("attrs", ident("MIT"), version="24.1"))
+    lock = write_lock(tmp_path, ("attrs", "24.1"), ("wincolour", "0.4"))
+    arguments = ["check", str(bom), "--policy", str(policy_file)]
+    assert licences.main([*arguments, "--lock", str(lock)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"{lock}: wincolour 0.4: is locked but is not in the bill of "
+        "materials, which describes one platform, so its licence has not "
+        "been judged, and the policy records no manual determination for "
+        "it: inspect it and record one (ADR 0004, rule 4)",
+        f"licences: 1 of 2 component(s) and locked package(s) fail "
+        f"{policy_file}",
+    ]
+    assert licences.main(arguments) == 0
+
+
+def test_check_reports_the_locked_packages_it_judged_by_determination(
+    tmp_path: pathlib.Path,
+    policy_file: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Exit status 0, and the output says what the lockfile added."""
+    bom = write_bom(tmp_path, component("attrs", ident("MIT"), version="24.1"))
+    lock = write_lock(
+        tmp_path,
+        ("attrs", "24.1"),
+        ("grimp", "3.20"),
+        ("sigstore-models", "0.0.8"),
+    )
+    arguments = ["check", str(bom), "--policy", str(policy_file)]
+    assert licences.main([*arguments, "--lock", str(lock)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "licences: named exceptions relied on: sigstore-models (MIT)",
+        "licences: manual determinations relied on: grimp (BSD-2-Clause), "
+        "sigstore-models (MIT)",
+        "licences: named exceptions matching no component (no failure): cffi, "
+        "hypothesis, mldsa, typing_extensions",
+        "licences: manual determinations not needed (no failure): copyleft, "
+        "custom, misjudged, oddball, twofold",
+        "licences: locked packages outside the bill of materials, judged by "
+        "their manual determinations: grimp 3.20, sigstore-models 0.0.8",
+        f"licences: 1 component(s) and 2 locked package(s) outside the bill "
+        f"of materials pass {policy_file}",
+    ]
+
+
+def test_check_says_so_when_the_lockfile_adds_nothing(
+    tmp_path: pathlib.Path,
+    policy_file: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Every locked package in the bill of materials: none to add."""
+    bom = write_bom(tmp_path, component("attrs", ident("MIT"), version="24.1"))
+    lock = write_lock(tmp_path, ("attrs", "24.1"))
+    arguments = ["check", str(bom), "--policy", str(policy_file)]
+    assert licences.main([*arguments, "--lock", str(lock)]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "licences: locked packages outside the bill of materials, judged by "
+        "their manual determinations: none",
+        f"licences: 1 component(s) and 0 locked package(s) outside the bill "
+        f"of materials pass {policy_file}",
+    ]
+
+
+def test_check_cannot_run_with_an_unreadable_lockfile(
+    tmp_path: pathlib.Path,
+    policy_file: pathlib.Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Exit status 2, naming the file."""
+    bom = write_bom(tmp_path, component("attrs", ident("MIT")))
+    missing = tmp_path / "no-such.lock"
+    arguments = ["check", str(bom), "--policy", str(policy_file)]
+    assert licences.main([*arguments, "--lock", str(missing)]) == 2
+    assert capsys.readouterr().err.startswith(
+        f"licences: {missing}: cannot be read"
+    )
+
+
+def test_notices_do_not_take_a_lockfile(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The notices describe the bill of materials and nothing else."""
+    with pytest.raises(SystemExit) as raised:
+        licences.main(["notices", "x", "--lock", "uv.lock"])
+    assert raised.value.code == 2
+    assert "unrecognized arguments: --lock" in capsys.readouterr().err
+
+
 def test_a_sub_command_is_required(capsys: pytest.CaptureFixture[str]) -> None:
     """Running the module without ``check`` or ``notices`` is a usage error."""
     with pytest.raises(SystemExit) as raised:
@@ -1516,6 +1806,7 @@ def test_the_projects_determinations_settle_what_they_must() -> None:
         "sortedcontainers": ((APACHE_NAME,), "Apache-2.0"),
         "grimp": ((BSD_NAME,), "BSD-2-Clause"),
         "import-linter": ((BSD_NAME,), "BSD-2-Clause"),
+        "colorama": ((BSD_NAME,), "BSD-3-Clause"),
     }
     for key, item in policy.determinations.items():
         entries = [named(name) for name in item.declared]
@@ -1531,3 +1822,30 @@ def test_the_projects_determinations_settle_what_they_must() -> None:
         is None
     )
     assert judge(policy, "fqdn", named(MPL_NAME)).problem is not None
+
+
+def test_every_package_the_project_locks_can_be_judged() -> None:
+    """The project's lockfile holds nothing the policy has not seen.
+
+    A package that a bill of materials written on Linux leaves out, because
+    it is installed on another platform only, has a determination for the
+    locked version. The packages with a determination stand in here for an
+    environment that holds everything else.
+    """
+    policy = licences.load_policy(REPOSITORY / licences.POLICY_FILE)
+    locked = licences.read_lock(REPOSITORY / "uv.lock")
+    names = {licences.package_key(name) for name, _ in locked}
+    assert "weightstamp" not in names
+    assert "colorama" in names
+    determined = [
+        (name, version)
+        for name, version in locked
+        if licences.package_key(name) in policy.determinations
+    ]
+    verdicts = licences.judge_locked(determined, [], policy)
+    assert len(verdicts) == len(determined)
+    assert [
+        f"{verdict.component.name}: {verdict.problem}"
+        for verdict in verdicts
+        if verdict.problem is not None
+    ] == []
