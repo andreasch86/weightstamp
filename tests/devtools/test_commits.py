@@ -14,7 +14,7 @@
 
 """Tests for the commit gates."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 import pathlib
 import runpy
 import shlex
@@ -1097,11 +1097,8 @@ def test_replay_fails_when_the_code_commit_rewrites_the_test(
     )
     assert commits.main(replay_arguments(repo, base)) == 1
     captured = capfd.readouterr()
-    assert captured.out.splitlines()[0] == (
-        f'NOT red then green: {short(feat)} "feat: the feature": this commit '
-        "changes tests/test_feature.py, which the test commit "
-        f'{short(test)} "test: the feature" added or changed: the code must '
-        "pass the tests as they were committed"
+    assert captured.out.splitlines()[0] == refused(
+        feat, "tests/test_feature.py", test
     )
     assert captured.err == ""
 
@@ -1117,8 +1114,277 @@ def test_replay_fails_when_the_code_commit_removes_the_test(
     (repo.root / "tests" / "test_feature.py").unlink()
     by_person(repo, "fix: the feature", {"src/feature.py": "x = 1\n"})
     assert commits.main(replay_arguments(repo, base)) == 1
-    assert "this commit changes tests/test_feature.py, which the test" in (
+    assert "tests/test_feature.py changed between the test commit " in (
         capsys.readouterr().out
+    )
+
+
+def refused(code: str, changed: str, test: str) -> str:
+    """The line for a pair whose tests, or the way they run, changed."""
+    return (
+        f'NOT red then green: {short(code)} "feat: the feature": {changed} '
+        f'changed between the test commit {short(test)} "test: the feature" '
+        "and this commit: the code must pass the tests as they were "
+        "committed, under the same pytest settings"
+    )
+
+
+# A conftest.py that would turn every test green by skipping it.
+SKIP_EVERY_TEST = """\
+import pytest
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        item.add_marker(pytest.mark.skip)
+"""
+# A pyproject.toml with pytest settings, and the same file with other
+# tables changed and the pytest settings written another way.
+PYPROJECT = """\
+[project]
+name = "example"
+version = "1.0"
+
+[tool.pytest]
+testpaths = ["tests"]
+addopts = ["-q"]
+"""
+PYPROJECT_EDITED = """\
+[project]
+name = "example"
+version = "1.1"
+
+# The same settings, in another order and layout.
+[tool.pytest]
+addopts = [ "-q" ]
+testpaths = [
+  "tests",
+]
+
+[tool.mypy]
+strict = true
+"""
+SETTINGS = "the pytest settings in pyproject.toml"
+
+
+def pair(
+    repo: GitRepo, before: Mapping[str, str], after: Mapping[str, str | None]
+) -> tuple[str, str, str]:
+    """A test commit and a code commit, with other files in each.
+
+    ``before`` goes into the test commit beside the test. ``after`` goes
+    into the code commit beside the code, a path given ``None`` being
+    removed. Returns the base, the test commit and the code commit.
+    """
+    base = start(repo)
+    test = by_person(
+        repo,
+        "test: the feature",
+        {"tests/test_feature.py": FEATURE_TEST, **before},
+    )
+    for path, text in after.items():
+        if text is None:
+            (repo.root / path).unlink()
+    written = {path: text for path, text in after.items() if text is not None}
+    code = by_person(
+        repo, "feat: the feature", {"src/feature.py": "x = 1\n", **written}
+    )
+    return base, test, code
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "changed"),
+    [
+        pytest.param(
+            {},
+            {"tests/conftest.py": SKIP_EVERY_TEST},
+            "tests/conftest.py",
+            id="a conftest.py under tests",
+        ),
+        pytest.param(
+            {"tests/helpers.py": "x = 1\n"},
+            {"tests/helpers.py": "x = 2\n"},
+            "tests/helpers.py",
+            id="a helper under tests",
+        ),
+        pytest.param(
+            {},
+            {"tests/data/expected.json": "{}\n"},
+            "tests/data/expected.json",
+            id="data under tests",
+        ),
+        pytest.param(
+            {},
+            {"conftest.py": SKIP_EVERY_TEST},
+            "conftest.py",
+            id="a conftest.py at the root",
+        ),
+        pytest.param(
+            {"src/conftest.py": "\n"},
+            {"src/conftest.py": None},
+            "src/conftest.py",
+            id="a conftest.py elsewhere, removed",
+        ),
+        pytest.param(
+            {},
+            {"pytest.ini": "[pytest]\naddopts = --collect-only\n"},
+            "pytest.ini",
+            id="pytest.ini",
+        ),
+        pytest.param(
+            {},
+            {".pytest.ini": "[pytest]\naddopts = --collect-only\n"},
+            ".pytest.ini",
+            id=".pytest.ini",
+        ),
+        pytest.param(
+            {},
+            {"pytest.toml": '[pytest]\naddopts = ["--collect-only"]\n'},
+            "pytest.toml",
+            id="pytest.toml",
+        ),
+        pytest.param(
+            {},
+            {".pytest.toml": '[pytest]\naddopts = ["--collect-only"]\n'},
+            ".pytest.toml",
+            id=".pytest.toml",
+        ),
+        pytest.param(
+            {},
+            {
+                "pyproject.toml": (
+                    '[tool.pytest.ini_options]\naddopts = "--collect-only"\n'
+                )
+            },
+            SETTINGS,
+            id="pyproject.toml added with ini_options",
+        ),
+        pytest.param(
+            {"pyproject.toml": PYPROJECT},
+            {
+                "pyproject.toml": PYPROJECT.replace(
+                    '["-q"]', '["-q", "--collect-only"]'
+                )
+            },
+            SETTINGS,
+            id="the tool.pytest table changed",
+        ),
+        pytest.param(
+            {"pyproject.toml": PYPROJECT},
+            {"pyproject.toml": None},
+            SETTINGS,
+            id="pyproject.toml removed",
+        ),
+        pytest.param(
+            {"pyproject.toml": PYPROJECT},
+            {"pyproject.toml": "[tool.pytest\n"},
+            SETTINGS,
+            id="pyproject.toml no longer TOML",
+        ),
+        pytest.param(
+            {"pyproject.toml": PYPROJECT},
+            {"pyproject.toml": 'tool = "pytest"\n'},
+            SETTINGS,
+            id="tool no longer a table",
+        ),
+        pytest.param(
+            {},
+            {
+                "tests/conftest.py": SKIP_EVERY_TEST,
+                "pytest.ini": "[pytest]\n",
+                "conftest.py": SKIP_EVERY_TEST,
+                "pyproject.toml": '[tool.pytest]\naddopts = ["-x"]\n',
+            },
+            f"conftest.py, pytest.ini, tests/conftest.py, {SETTINGS}",
+            id="several at once",
+        ),
+    ],
+)
+def test_replay_refuses_a_pair_when_what_runs_the_tests_changes(
+    repo: GitRepo,
+    capfd: pytest.CaptureFixture[str],
+    before: Mapping[str, str],
+    after: Mapping[str, str | None],
+    changed: str,
+) -> None:
+    """The tests, their helpers and pytest's settings stay as committed.
+
+    Each of these changes, made by the code commit, could turn the test
+    green without the code passing it: a conftest.py that skips every test,
+    a settings file pytest reads before pyproject.toml, pytest options that
+    only collect. Such a pair shows nothing, and nothing is run for it.
+    """
+    base, test, code = pair(repo, before, after)
+    assert commits.main(replay_arguments(repo, base)) == 1
+    captured = capfd.readouterr()
+    assert captured.out.splitlines()[0] == refused(code, changed, test)
+    assert captured.err == ""
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+
+
+def test_replay_refuses_a_test_rewritten_on_a_merged_side_branch(
+    repo: GitRepo, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """What a side branch merged between the two commits changes counts too.
+
+    The rewrite is an ordinary commit with a conventional subject, which
+    the commit check passes, and the code commit itself changes no test.
+    """
+    base = start(repo)
+    test = by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    repo.git("checkout", "--quiet", "-b", "side")
+    by_person(
+        repo, "test: tidy the feature test", {"tests/test_feature.py": "\n"}
+    )
+    repo.git("checkout", "--quiet", "main")
+    repo.git("merge", "--quiet", "--no-ff", "-m", "Merge branch 'side'", "side")
+    code = by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    assert problems(repo, base) == []
+    assert commits.main(replay_arguments(repo, base)) == 1
+    captured = capfd.readouterr()
+    assert captured.out.splitlines()[0] == refused(
+        code, "tests/test_feature.py", test
+    )
+    assert captured.err == ""
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        pytest.param(
+            {"pyproject.toml": PYPROJECT},
+            {"pyproject.toml": PYPROJECT_EDITED},
+            id="pyproject.toml edited beside the pytest settings",
+        ),
+        pytest.param(
+            {},
+            {"pyproject.toml": '[project]\nname = "example"\n'},
+            id="pyproject.toml added without pytest settings",
+        ),
+        pytest.param(
+            {},
+            {"docs/conftest.md": "x\n", "src/pytest_ini.py": "x = 1\n"},
+            id="names that only look alike",
+        ),
+    ],
+)
+def test_replay_lets_the_code_commit_change_everything_else(
+    repo: GitRepo,
+    capsys: pytest.CaptureFixture[str],
+    before: Mapping[str, str],
+    after: Mapping[str, str | None],
+) -> None:
+    """pyproject.toml is compared by its pytest settings, not as a file.
+
+    A code commit may change the project's metadata or another tool's
+    settings, and may write the pytest settings another way.
+    """
+    base, _, code = pair(repo, before, after)
+    assert commits.main(replay_arguments(repo, base)) == 0
+    assert capsys.readouterr().out.startswith(
+        f'red then green: {short(code)} "feat: the feature": '
     )
 
 
