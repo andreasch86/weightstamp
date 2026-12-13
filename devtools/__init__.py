@@ -22,7 +22,9 @@ the standard library only:
   ``THIRD_PARTY_NOTICES.md`` (ADR 0004);
 * ``headers`` - the licence-header check (ADR 0004);
 * ``wording`` - the forbidden-claims check (hard rule 4);
-* ``docscheck`` - relative links, reference tags, tables and code fences.
+* ``docscheck`` - relative links, reference tags, tables and code fences;
+* ``commits`` - conventional commits, test-before-code order, the sign-off
+  rule and the red-then-green replay (ADR 0010).
 
 Every gate returns 0 when it passes, 1 when it finds a problem and 2 when it
 could not run (for example, when Git or an input file is missing).

@@ -1,0 +1,579 @@
+# Copyright 2026 The weightstamp Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Commit gates (ADR 0010).
+
+``check --base B --head H`` looks at the commits in ``B..H``, oldest first,
+leaving merge commits out, and fails unless:
+
+* every subject is a Conventional Commit, ``<type>[(scope)][!]: <text>``,
+  with one of the types in ``TYPES``;
+* every ``feat`` or ``fix`` commit that changes a file under ``src/`` or
+  ``devtools/`` comes directly after a ``test`` commit: its parent, with
+  any merge commits in between stepped over, is a ``test`` commit of the
+  same range;
+* the sign-off rule holds. A commit whose author e-mail is the assistant's
+  must carry ``Assisted-by:`` and must not carry ``Signed-off-by:``. A
+  commit by an automated account, whose author name ends in ``[bot]``, is
+  exempt. Every other commit must carry a ``Signed-off-by:`` whose name and
+  e-mail match its author. Telling the three apart by author is a
+  convention, not proof of who wrote a commit.
+
+``replay --base B --head H`` takes each such ``test`` then ``feat``/``fix``
+pair, runs the test files that the ``test`` commit added or changed at that
+commit, where they must fail, and again at the next commit, where they must
+pass. It prints one line per pair: the "red then green" evidence. A ``feat``
+or ``fix`` commit on code that has no ``test`` commit directly before it, or
+whose ``test`` commit adds or changes no test file under ``tests/``, cannot
+show that evidence and fails the replay as well. Each run happens in a
+temporary ``git worktree``, which is removed afterwards; the test command is
+a parameter, to which the test files are appended.
+Its default runs pytest from the locked environment with ``--no-cov``: the
+project's pytest settings measure coverage and fail below 100 %, which a
+run of a few test files can never reach, so without that flag no pair could
+turn green. Coverage is the business of the full test run, not of the
+replay.
+
+``merge-signoff --commit C`` fails unless ``C`` carries a ``Signed-off-by:``
+of a person - not of an automated account and not of the assistant.
+
+Run as ``python -m devtools.commits <sub-command>`` from the repository
+root.
+"""
+
+import argparse
+from collections.abc import Iterator, Sequence
+import dataclasses
+import fnmatch
+import pathlib
+import posixpath
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from typing import Final
+
+from devtools import _git
+
+
+TYPES: Final = (
+    "feat",
+    "fix",
+    "test",
+    "docs",
+    "refactor",
+    "build",
+    "ci",
+    "chore",
+    "perf",
+    "style",
+    "revert",
+)
+
+CODE_TYPES: Final = ("feat", "fix")
+CODE_DIRECTORIES: Final = ("src/", "devtools/")
+TEST_DIRECTORY: Final = "tests/"
+TEST_FILE_PATTERNS: Final = ("test_*.py", "*_test.py")
+
+ASSISTANT_EMAIL: Final = "noreply@anthropic.com"
+BOT_SUFFIX: Final = "[bot]"
+
+DEFAULT_COMMAND: Final = "uv run --locked pytest -q --no-cov"
+
+_SUBJECT: Final = re.compile(r"(?P<type>[a-z]+)(?:\([^()\s][^()]*\))?!?: \S.*")
+_IDENTITY: Final = re.compile(r"(?P<name>.*?)\s*<(?P<email>[^<>]*)>")
+_FORMAT: Final = "%H%x00%P%x00%an%x00%ae%x00%s%x00%(trailers:only,unfold)"
+
+
+class ReplayError(Exception):
+    """The test command could not be started."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Commit:
+    """What the gates need to know about one commit.
+
+    Attributes:
+        revision: The full object name.
+        parents: The full object names of its parents, first parent first.
+        author_name: The author's name.
+        author_email: The author's e-mail address.
+        subject: The first line of the message.
+        trailers: The message's trailers as ``(key, value)``, keys in
+            lower case.
+        changes: The files the commit changes, as ``(status, path)`` with
+            Git's one-letter status; empty for a merge commit.
+    """
+
+    revision: str
+    parents: tuple[str, ...]
+    author_name: str
+    author_email: str
+    subject: str
+    trailers: tuple[tuple[str, str], ...]
+    changes: tuple[tuple[str, str], ...]
+
+    @property
+    def is_merge(self) -> bool:
+        """Whether the commit has more than one parent."""
+        return len(self.parents) > 1
+
+    @property
+    def label(self) -> str:
+        """A short name for messages: abbreviated object name and subject."""
+        return f'{self.revision[:12]} "{self.subject}"'
+
+    @property
+    def kind(self) -> str | None:
+        """The Conventional Commit type, or ``None`` if there is none."""
+        found = _SUBJECT.fullmatch(self.subject)
+        if found is None or found.group("type") not in TYPES:
+            return None
+        return found.group("type")
+
+    @property
+    def needs_test(self) -> bool:
+        """Whether the order rule applies: ``feat`` or ``fix`` on code."""
+        return self.kind in CODE_TYPES and any(
+            path.startswith(CODE_DIRECTORIES) for _, path in self.changes
+        )
+
+    @property
+    def test_files(self) -> list[str]:
+        """The test files this commit adds or changes."""
+        return [
+            path
+            for status, path in self.changes
+            if status in ("A", "M")
+            and path.startswith(TEST_DIRECTORY)
+            and any(
+                fnmatch.fnmatchcase(posixpath.basename(path), pattern)
+                for pattern in TEST_FILE_PATTERNS
+            )
+        ]
+
+    def values(self, key: str) -> list[str]:
+        """Returns the values of every trailer named ``key``.
+
+        Args:
+            key: The trailer's name; case does not matter.
+        """
+        return [value for name, value in self.trailers if name == key.lower()]
+
+
+def load_commit(root: pathlib.Path, revision: str) -> Commit:
+    """Reads one commit.
+
+    Args:
+        root: The repository.
+        revision: Any name Git resolves to a commit.
+
+    Returns:
+        The commit.
+
+    Raises:
+        devtools._git.GitError: If Git cannot resolve or read it.
+    """
+    name = _git.run(
+        ["rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
+        root,
+    ).strip()
+    shown = _git.run(
+        [
+            "show",
+            "--no-patch",
+            "--no-show-signature",
+            f"--format={_FORMAT}",
+            name,
+        ],
+        root,
+    )
+    full, parents, author_name, author_email, subject, trailer_block = (
+        shown.split("\0")
+    )
+    trailers = []
+    for line in trailer_block.splitlines():
+        key, separator, value = line.partition(":")
+        if separator:
+            trailers.append((key.strip().lower(), value.strip()))
+    listing = _git.run(
+        [
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "--name-status",
+            "--no-renames",
+            "-r",
+            "-z",
+            name,
+        ],
+        root,
+    ).split("\0")
+    return Commit(
+        revision=full,
+        parents=tuple(parents.split()),
+        author_name=author_name,
+        author_email=author_email,
+        subject=subject,
+        trailers=tuple(trailers),
+        changes=tuple(zip(listing[0::2], listing[1::2], strict=False)),
+    )
+
+
+def load_range(root: pathlib.Path, base: str, head: str) -> list[Commit]:
+    """Reads the commits in ``base..head``, parents before children.
+
+    Args:
+        root: The repository.
+        base: The commit the range starts after.
+        head: The last commit of the range.
+
+    Returns:
+        The commits, merge commits included.
+
+    Raises:
+        devtools._git.GitError: If Git cannot resolve the range.
+    """
+    listing = _git.run(
+        [
+            "rev-list",
+            "--reverse",
+            "--topo-order",
+            "--end-of-options",
+            f"{base}..{head}",
+        ],
+        root,
+    )
+    return [load_commit(root, revision) for revision in listing.split()]
+
+
+def _identity(value: str) -> tuple[str, str] | None:
+    # `Name <e-mail>` as (name, case-folded e-mail), or None.
+    found = _IDENTITY.fullmatch(value)
+    if found is None:
+        return None
+    return found.group("name"), found.group("email").casefold()
+
+
+def signoff_problems(commit: Commit) -> list[str]:
+    """Applies the sign-off rule of ADR 0010 to one commit.
+
+    Args:
+        commit: The commit.
+
+    Returns:
+        What is wrong; empty if the commit follows the rule.
+    """
+    signoffs = commit.values("Signed-off-by")
+    if commit.author_email.casefold() == ASSISTANT_EMAIL:
+        problems = []
+        if not commit.values("Assisted-by"):
+            problems.append(
+                "is the assistant's commit and must carry an Assisted-by: "
+                "trailer"
+            )
+        if signoffs:
+            problems.append(
+                "is the assistant's commit and must not carry Signed-off-by: "
+                "(an assistant cannot make that declaration)"
+            )
+        return problems
+    if commit.author_name.endswith(BOT_SUFFIX):
+        return []
+    author = (commit.author_name, commit.author_email.casefold())
+    if author not in map(_identity, signoffs):
+        return [
+            f"must carry Signed-off-by: {commit.author_name} "
+            f"<{commit.author_email}>, matching its author"
+        ]
+    return []
+
+
+def ordered(
+    commits: Sequence[Commit],
+) -> Iterator[tuple[Commit | None, Commit]]:
+    """Pairs each commit of a range with the commit it directly follows.
+
+    Merge commits are left out, and stepped over when looking back: a
+    commit directly follows its first parent or, if that is a merge commit,
+    the first parent of the merge, and so on.
+
+    Args:
+        commits: Every commit of the range, merge commits included.
+
+    Yields:
+        ``(previous, commit)`` for each commit that is not a merge, where
+        ``previous`` is ``None`` if the commit it follows is outside the
+        range.
+    """
+    by_revision = {commit.revision: commit for commit in commits}
+    for commit in commits:
+        if commit.is_merge:
+            continue
+        previous = (
+            by_revision.get(commit.parents[0]) if commit.parents else None
+        )
+        while previous is not None and previous.is_merge:
+            previous = by_revision.get(previous.parents[0])
+        yield previous, commit
+
+
+def check(commits: Sequence[Commit]) -> list[str]:
+    """Applies the three rules to a range of commits.
+
+    Args:
+        commits: Every commit of the range, parents before children.
+
+    Returns:
+        One message per problem, each starting with the commit it is about.
+    """
+    problems = []
+    for previous, commit in ordered(commits):
+        if commit.kind is None:
+            problems.append(
+                f"{commit.label}: the subject is not a Conventional Commit; "
+                "write <type>[(scope)][!]: <description>, with type one of "
+                f"{', '.join(TYPES)}"
+            )
+        if commit.needs_test and (previous is None or previous.kind != "test"):
+            problems.append(
+                f"{commit.label}: changes code under src/ or devtools/ but "
+                "does not come directly after a test: commit"
+            )
+        problems.extend(
+            f"{commit.label}: {problem}" for problem in signoff_problems(commit)
+        )
+    return problems
+
+
+def _run_at(root: pathlib.Path, revision: str, command: Sequence[str]) -> int:
+    # Runs `command` in a temporary worktree at `revision`, passes its
+    # output on to standard error and returns its exit status.
+    with tempfile.TemporaryDirectory(prefix="weightstamp-replay-") as scratch:
+        tree = pathlib.Path(scratch) / "tree"
+        _git.run(["worktree", "add", "--detach", str(tree), revision], root)
+        try:
+            # The command is this gate's own parameter, given by whoever
+            # runs it, and is run as a list, without a shell.
+            result = subprocess.run(  # noqa: S603
+                command,
+                cwd=tree,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=False,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except OSError as error:
+            raise ReplayError(
+                f"cannot run {shlex.join(command)}: {error}"
+            ) from error
+        finally:
+            _git.run(["worktree", "remove", "--force", str(tree)], root)
+    sys.stderr.write(
+        f"--- {shlex.join(command)} at {revision[:12]}: exit status "
+        f"{result.returncode}\n{result.stdout}"
+    )
+    return result.returncode
+
+
+def _replay_pair(
+    root: pathlib.Path,
+    test: Commit | None,
+    commit: Commit,
+    command: Sequence[str],
+) -> tuple[bool, str]:
+    # Whether `commit` shows red then green after `test`, and what was seen.
+    if test is None or test.kind != "test":
+        return False, "no test: commit comes directly before it"
+    files = test.test_files
+    if not files:
+        return False, (
+            f"the test commit {test.label} adds or changes no test file "
+            f"under {TEST_DIRECTORY}"
+        )
+    red = _run_at(root, test.revision, [*command, *files])
+    green = _run_at(root, commit.revision, [*command, *files])
+    seen = (
+        f"{' '.join(files)}: exit status {red} at the test commit "
+        f"{test.label}, exit status {green} at this commit"
+    )
+    if red == 0:
+        seen += "; the tests already pass at the test commit"
+    if green != 0:
+        seen += "; the tests do not pass at this commit"
+    return red != 0 and green == 0, seen
+
+
+def replay(
+    root: pathlib.Path, commits: Sequence[Commit], command: Sequence[str]
+) -> tuple[list[str], bool]:
+    """Replays every test-then-code pair in a range of commits.
+
+    Args:
+        root: The repository.
+        commits: Every commit of the range, parents before children.
+        command: The test command; the test files are appended to it.
+
+    Returns:
+        One line per ``feat`` or ``fix`` commit that changes code, and
+        whether every one of them showed red then green.
+
+    Raises:
+        ReplayError: If the test command cannot be started.
+        devtools._git.GitError: If a worktree cannot be made or removed.
+    """
+    lines = []
+    passed = True
+    for test, commit in ordered(commits):
+        if commit.needs_test:
+            shown, seen = _replay_pair(root, test, commit, command)
+            verdict = "red then green" if shown else "NOT red then green"
+            lines.append(f"{verdict}: {commit.label}: {seen}")
+            passed = passed and shown
+    return lines, passed
+
+
+def merge_signoff_problem(commit: Commit) -> str | None:
+    """Checks that a commit carries a person's sign-off.
+
+    Args:
+        commit: The merge commit on ``main``.
+
+    Returns:
+        ``None`` if a ``Signed-off-by:`` trailer names a person - neither
+        an automated account nor the assistant; otherwise what is wrong.
+    """
+    signoffs = commit.values("Signed-off-by")
+    for identity in map(_identity, signoffs):
+        if (
+            identity is not None
+            and not identity[0].endswith(BOT_SUFFIX)
+            and identity[1] != ASSISTANT_EMAIL
+        ):
+            return None
+    found = "; ".join(signoffs) or "none"
+    return (
+        f"{commit.label}: no Signed-off-by: trailer of a person (found: "
+        f"{found}); a merge on main carries the sign-off of the person who "
+        "merged it (ADR 0010)"
+    )
+
+
+def _run(
+    parser: argparse.ArgumentParser, arguments: argparse.Namespace
+) -> tuple[list[str], bool]:
+    # The lines to print for the chosen sub-command, and whether it passed.
+    if arguments.command == "merge-signoff":
+        commit = load_commit(arguments.root, arguments.commit)
+        problem = merge_signoff_problem(commit)
+        if problem is not None:
+            return [problem], False
+        return [f"commits: {commit.label} carries a person's sign-off"], True
+    commits = load_range(arguments.root, arguments.base, arguments.head)
+    span = f"{arguments.base}..{arguments.head}"
+    if arguments.command == "check":
+        problems = check(commits)
+        if problems:
+            summary = f"commits: {len(problems)} problem(s) in {span}"
+            return [*problems, summary], False
+        count = sum(1 for commit in commits if not commit.is_merge)
+        return [
+            f"commits: {count} commit(s) in {span} follow the subject, "
+            "order and sign-off rules"
+        ], True
+    if not arguments.test_command:
+        parser.error("--command must not be empty")
+    lines, passed = replay(arguments.root, commits, arguments.test_command)
+    if not lines:
+        return [
+            f"commits: no feat or fix commit changes code in {span}: "
+            "nothing to replay"
+        ], True
+    summary = (
+        f"commits: {len(lines)} feat or fix commit(s) on code in {span}; "
+        + ("each shows" if passed else "not every one shows")
+        + " red then green"
+    )
+    return [*lines, summary], passed
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Runs one of the commit gates.
+
+    Args:
+        argv: Command-line arguments; ``sys.argv[1:]`` if ``None``.
+
+    Returns:
+        0 if the gate passes, 1 if it finds a problem, 2 if it could not
+        run.
+    """
+    parser = argparse.ArgumentParser(
+        prog="python -m devtools.commits",
+        description=(
+            "Check commits: conventional subjects, test before code, the "
+            "sign-off rule; replay red then green; check a merge's sign-off."
+        ),
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    check_parser = commands.add_parser(
+        "check", help="subjects, test-before-code order and sign-off rule"
+    )
+    replay_parser = commands.add_parser(
+        "replay", help="show each test failing, then passing at the next commit"
+    )
+    merge_parser = commands.add_parser(
+        "merge-signoff", help="require a person's Signed-off-by on a commit"
+    )
+    for command in (check_parser, replay_parser, merge_parser):
+        command.add_argument(
+            "--root",
+            type=pathlib.Path,
+            default=pathlib.Path("."),
+            help="repository root (default: the current directory)",
+        )
+    for command in (check_parser, replay_parser):
+        command.add_argument(
+            "--base", required=True, help="the commit the range starts after"
+        )
+        command.add_argument(
+            "--head", required=True, help="the last commit of the range"
+        )
+    replay_parser.add_argument(
+        "--command",
+        dest="test_command",
+        type=shlex.split,
+        default=DEFAULT_COMMAND,
+        metavar="COMMAND",
+        help=(
+            "the test command, to which the test files are appended "
+            f"(default: {DEFAULT_COMMAND})"
+        ),
+    )
+    merge_parser.add_argument(
+        "--commit", required=True, help="the commit to check"
+    )
+    arguments = parser.parse_args(argv)
+    try:
+        lines, passed = _run(parser, arguments)
+    except (_git.GitError, ReplayError) as error:
+        sys.stderr.write(f"commits: {error}\n")
+        return 2
+    sys.stdout.write("\n".join(lines) + "\n")
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
