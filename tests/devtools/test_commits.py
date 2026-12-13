@@ -818,6 +818,63 @@ def test_replay_fails_when_the_test_already_passes(
     ]
 
 
+def exits_with(status: int) -> str:
+    """A stub command: ``status`` until the feature exists, then 0."""
+    code = (
+        "import pathlib, sys; "
+        f"sys.exit(0 if pathlib.Path('src/feature.py').is_file() else {status})"
+    )
+    return shlex.join([sys.executable, "-c", code])
+
+
+def test_red_is_a_failed_test_run_by_pytests_exit_statuses() -> None:
+    """1: tests failed. 2: collection stopped. 4: a conftest did not load."""
+    assert commits.RED_STATUSES == (1, 2, 4)
+
+
+@pytest.mark.parametrize("status", [2, 4])
+def test_replay_takes_a_collection_or_start_up_failure_as_red(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str], status: int
+) -> None:
+    """A module that does not exist yet stops pytest with status 2 or 4."""
+    base = start(repo)
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    arguments = replay_arguments(repo, base, exits_with(status))
+    assert commits.main(arguments) == 0
+    assert f"exit status {status} at the test commit" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        pytest.param(5, id="no test collected"),
+        pytest.param(3, id="internal error"),
+        pytest.param(127, id="command not found by a shell"),
+    ],
+)
+def test_replay_fails_when_the_run_at_the_test_commit_is_not_a_failed_test(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str], status: int
+) -> None:
+    """Not every non-zero status is red.
+
+    A test commit that holds no test makes pytest exit with status 5; that
+    is no evidence that a test failed before the code existed.
+    """
+    base = start(repo)
+    test = by_person(repo, "test: a placeholder", {"tests/test_feature.py": ""})
+    feat = by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    arguments = replay_arguments(repo, base, exits_with(status))
+    assert commits.main(arguments) == 1
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f'NOT red then green: {short(feat)} "feat: the feature": '
+        f"tests/test_feature.py: exit status {status} at the test commit "
+        f'{short(test)} "test: a placeholder", exit status 0 at this commit; '
+        f"exit status {status} at the test commit is not a failed test run "
+        "(red is exit status 1, 2 or 4)"
+    )
+
+
 def test_replay_fails_when_the_code_does_not_make_the_test_pass(
     repo: GitRepo, capsys: pytest.CaptureFixture[str]
 ) -> None:
