@@ -126,6 +126,7 @@ def test_links_that_resolve_or_need_no_check_pass(link: str) -> None:
         pytest.param("[root](/plan.md)", "/plan.md", id="from the root"),
         pytest.param("![image](shot.png)", "shot.png", id="image"),
         pytest.param('[t](gone.md "Title")', "gone.md", id="with title"),
+        pytest.param("[t]( gone.md )", "gone.md", id="with spaces around"),
         pytest.param(
             "[a](<gone file.md>)", "gone file.md", id="angle brackets"
         ),
@@ -247,6 +248,14 @@ def test_an_html_element_may_be_wrapped_over_lines(
         ),
         pytest.param(
             "<mailto:a@example.org?href=nowhere.md>", id="autolink, mailto"
+        ),
+        pytest.param(
+            "See <https://example.org/src=nowhere.md>.",
+            id="autolink, src= in its path",
+        ),
+        pytest.param(
+            "<https://example.org/a/href=nowhere.md>",
+            id="autolink, href= after a slash",
         ),
         pytest.param("Write <a@example.org> to us.", id="e-mail autolink"),
         pytest.param("if a <b and c > d", id="comparison, not an element"),
@@ -406,6 +415,9 @@ def test_a_tag_group_may_be_wrapped_over_lines(text: str, line: int) -> None:
         pytest.param(
             "A [x\n| A | B |\n|---|---|\n| R-NOPE] | y |\n",
             id="text, then a table",
+        ),
+        pytest.param(
+            "A [x\n| R-NOPE] | B |\n|---|---|\n", id="text, then a header row"
         ),
         pytest.param(
             "| A | B |\n|---|---|\n| [x | y |\nR-NOPE] b.\n",
