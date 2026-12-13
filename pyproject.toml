@@ -166,7 +166,14 @@ testpaths = ["tests"]
 # The repository root, so that tests can import the `devtools` package,
 # which is not installed.
 pythonpath = ["."]
-addopts = ["--import-mode=importlib", "--cov", "--cov-report=term-missing"]
+# `--cov-config` names the one file coverage.py reads its settings from;
+# left to itself it would prefer a `.coveragerc` (ADR 0009).
+addopts = [
+  "--import-mode=importlib",
+  "--cov",
+  "--cov-config=pyproject.toml",
+  "--cov-report=term-missing",
+]
 strict_config = true
 strict_markers = true
 strict_parametrization_ids = true
@@ -186,7 +193,9 @@ filterwarnings = ["error"]
 # 2026-12-13). Its default entries, constant conditions such as
 # `while True:`, changed no result in the same trial.
 # tests/unit/test_coverage_policy.py holds these two tables to this exact
-# content and checks that the pragmas really have no effect.
+# content, holds pytest's options above to `--cov` with this file as the
+# only source of settings, and checks that the pragmas really have no
+# effect.
 
 [tool.coverage.run]
 branch = true
