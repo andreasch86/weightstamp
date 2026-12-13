@@ -18,7 +18,10 @@ from collections.abc import Sequence
 import pathlib
 import runpy
 import shlex
+import signal
+import subprocess
 import sys
+from typing import Any
 
 import pytest
 
@@ -1294,6 +1297,64 @@ def test_replay_cannot_run_a_command_that_does_not_exist(
         "commits: cannot run no-such-command-anywhere --flag tests/"
     )
     assert len(repo.git("worktree", "list").splitlines()) == 1
+
+
+def test_the_signals_that_ask_the_replay_to_stop() -> None:
+    """SIGTERM everywhere, and SIGHUP where the platform has it."""
+    expected = ["SIGTERM"] + ["SIGHUP"] * hasattr(signal, "SIGHUP")
+    assert [signum.name for signum in commits.STOP_SIGNALS] == expected
+
+
+@pytest.mark.parametrize(
+    "signum", commits.STOP_SIGNALS, ids=lambda signum: signum.name
+)
+def test_a_request_to_stop_still_removes_the_worktree(
+    repo: GitRepo, monkeypatch: pytest.MonkeyPatch, signum: signal.Signals
+) -> None:
+    """A signal that asks the replay to stop does not skip its cleanup.
+
+    Left to itself such a signal ends the process where it stands, and the
+    worktree, with whatever the test command installed in it, stays
+    registered and on disk. The replay turns the signal into an exit, with
+    the status a shell gives a process ended by that signal, so the
+    worktree is removed on the way out. Here the signal arrives while the
+    test command would be running.
+    """
+    base = start(repo)
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    before = signal.getsignal(signum)
+    during = []
+    real = subprocess.run
+
+    def run(command: Sequence[str], **options: Any) -> Any:
+        if command[0] != "stand-in-for-the-test-command":
+            return real(command, **options)
+        during.append(len(repo.git("worktree", "list").splitlines()))
+        signal.raise_signal(signum)
+        return subprocess.CompletedProcess(command, 0, "not reached\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    arguments = replay_arguments(repo, base, "stand-in-for-the-test-command")
+    with pytest.raises(SystemExit) as raised:
+        commits.main(arguments)
+    assert raised.value.code == 128 + signum
+    assert during == [2]
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+    assert signal.getsignal(signum) is before
+
+
+def test_the_signal_handlers_are_put_back_after_each_run(repo: GitRepo) -> None:
+    """Outside a run of the test command the process is as it was."""
+    base = start(repo)
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    before = [signal.getsignal(signum) for signum in commits.STOP_SIGNALS]
+    assert commits.main(replay_arguments(repo, base)) == 0
+    after = [signal.getsignal(signum) for signum in commits.STOP_SIGNALS]
+    assert after == before
 
 
 @pytest.mark.parametrize(
