@@ -1612,31 +1612,102 @@ def handlers() -> list[Handler]:
 STAND_IN = "stand-in-for-the-test-command"
 
 
+class StandIn:
+    """The test command's process, in place of what subprocess.Popen makes.
+
+    ``communicate`` raises a signal in the replay, as if it came while the
+    command ran, and then gives the command's result: it fails until the
+    feature exists. Asked to end, it does, unless it is ``stubborn``: then
+    the wait for it runs out of time. ``calls`` records what the replay
+    asked of it; ``worktrees`` and ``handler`` are the number of worktrees
+    and the signal's handler when it was started.
+    """
+
+    def __init__(
+        self,
+        cwd: pathlib.Path,
+        signum: signal.Signals,
+        stubborn: bool,
+        worktrees: int,
+    ) -> None:
+        """Starts the stand-in in ``cwd``."""
+        self.cwd = cwd
+        self.signum = signum
+        self.stubborn = stubborn
+        self.worktrees = worktrees
+        self.handler = signal.getsignal(signum)
+        self.calls: list[str] = []
+        self.returncode: int | None = None
+
+    def __enter__(self) -> "StandIn":
+        """Gives the process to the ``with`` statement."""
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        """Closes the process's pipes, as Popen does on the way out."""
+        self.calls.append("closed")
+
+    def communicate(self) -> tuple[str, None]:
+        """Raises the signal, then gives the output and the status."""
+        self.calls.append("communicate")
+        signal.raise_signal(self.signum)
+        done = (self.cwd / "src" / "feature.py").is_file()
+        self.returncode = 0 if done else 1
+        return "ran\n", None
+
+    def terminate(self) -> None:
+        """Records a request to end."""
+        self.calls.append("terminate")
+
+    def wait(self, timeout: float | None = None) -> int:
+        """Records the wait, which runs out of time if ``stubborn``."""
+        self.calls.append(f"wait {timeout}")
+        if self.stubborn:
+            raise subprocess.TimeoutExpired(STAND_IN, timeout or 0)
+        return 1
+
+    def kill(self) -> None:
+        """Records a kill."""
+        self.calls.append("kill")
+
+
 def signal_during_the_command(
-    monkeypatch: pytest.MonkeyPatch, repo: GitRepo, signum: signal.Signals
-) -> list[tuple[int, Handler]]:
+    monkeypatch: pytest.MonkeyPatch,
+    repo: GitRepo,
+    signum: signal.Signals,
+    stubborn: bool = False,
+) -> list[StandIn]:
     """Raises ``signum`` in the replay while the stand-in command runs.
 
-    The stand-in fails before the feature exists and passes after. Each
-    run adds to the list returned the number of worktrees and the handler
-    of ``signum`` as they were when the signal was raised.
+    Returns the list to which each run of the stand-in is added.
     """
-    seen: list[tuple[int, Handler]] = []
-    real = subprocess.run
+    started: list[StandIn] = []
+    real = subprocess.Popen
 
-    def run(command: Sequence[str], **options: Any) -> Any:
+    def popen(command: Sequence[str], **options: Any) -> Any:
         if command[0] != STAND_IN:
             return real(command, **options)
         worktrees = len(repo.git("worktree", "list").splitlines())
-        seen.append((worktrees, signal.getsignal(signum)))
-        signal.raise_signal(signum)
-        done = (pathlib.Path(options["cwd"]) / "src" / "feature.py").is_file()
-        return subprocess.CompletedProcess(command, 0 if done else 1, "ran\n")
+        cwd = pathlib.Path(options["cwd"])
+        started.append(StandIn(cwd, signum, stubborn, worktrees))
+        return started[-1]
 
-    monkeypatch.setattr(subprocess, "run", run)
-    return seen
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    return started
 
 
+def test_the_test_command_has_a_few_seconds_to_end() -> None:
+    """Asked to stop, the replay waits that long before it kills it."""
+    assert commits.GRACE_SECONDS == 5
+
+
+@pytest.mark.parametrize(
+    "stubborn",
+    [
+        pytest.param(False, id="it ends when asked"),
+        pytest.param(True, id="it does not end in time"),
+    ],
+)
 @pytest.mark.parametrize(
     "signum", commits.STOP_SIGNALS, ids=lambda signum: signum.name
 )
@@ -1645,6 +1716,7 @@ def test_a_request_to_stop_still_removes_the_worktree(
     monkeypatch: pytest.MonkeyPatch,
     stop_handlers: Callable[[Handler], None],
     signum: signal.Signals,
+    stubborn: bool,
 ) -> None:
     """A signal that asks the replay to stop does not skip its cleanup.
 
@@ -1653,20 +1725,154 @@ def test_a_request_to_stop_still_removes_the_worktree(
     registered and on disk. The replay turns the signal into an exit, with
     the status a shell gives a process ended by that signal, so the
     worktree is removed on the way out. Here the signal arrives while the
-    test command would be running. The caller's own handlers are put back
-    afterwards, the very same objects.
+    test command runs: the command is asked to end, given a few seconds,
+    and then killed, before the worktree goes. The caller's own handlers
+    are put back afterwards, the very same objects.
     """
     base = start(repo)
     by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
     by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
     stop_handlers(callers_handler)
-    seen = signal_during_the_command(monkeypatch, repo, signum)
+    started = signal_during_the_command(monkeypatch, repo, signum, stubborn)
     with pytest.raises(SystemExit) as raised:
         commits.main(replay_arguments(repo, base, STAND_IN))
     assert raised.value.code == 128 + signum
-    assert [worktrees for worktrees, _ in seen] == [2]
+    assert [(run.worktrees, run.calls) for run in started] == [
+        (
+            2,
+            [
+                "communicate",
+                "terminate",
+                f"wait {commits.GRACE_SECONDS}",
+                "kill",
+                "closed",
+            ],
+        )
+    ]
     assert len(repo.git("worktree", "list").splitlines()) == 1
     assert all(handler is callers_handler for handler in handlers())
+
+
+def test_a_request_to_stop_ends_a_real_test_command(
+    repo: GitRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    stop_handlers: Callable[[Handler], None],
+) -> None:
+    """The test command, a real process here, has ended when the replay has.
+
+    It is asked to end first, and killed only after the wait.
+    """
+    base = start(repo)
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    stop_handlers(callers_handler)
+    real = subprocess.Popen
+    calls: list[str] = []
+
+    class Sleeping(subprocess.Popen[str]):
+        """A test command that would sleep for a minute."""
+
+        def communicate(
+            self, input: str | None = None, timeout: float | None = None
+        ) -> tuple[str, str]:
+            signal.raise_signal(signal.SIGTERM)
+            return super().communicate(input, timeout)
+
+        def terminate(self) -> None:
+            calls.append("terminate")
+            super().terminate()
+
+        def kill(self) -> None:
+            calls.append("kill")
+            super().kill()
+
+    started: list[Sleeping] = []
+
+    def popen(command: Sequence[str], **options: Any) -> Any:
+        if command[0] != STAND_IN:
+            return real(command, **options)
+        sleep = [sys.executable, "-c", "import time; time.sleep(60)"]
+        started.append(Sleeping(sleep, **options))
+        return started[-1]
+
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    with pytest.raises(SystemExit) as raised:
+        commits.main(replay_arguments(repo, base, STAND_IN))
+    assert raised.value.code == 128 + signal.SIGTERM
+    assert calls == ["terminate", "kill"]
+    assert [process.poll() is not None for process in started] == [True]
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+
+
+@pytest.mark.parametrize(
+    ("registered", "locked"),
+    [
+        pytest.param(False, False, id="before Git has registered it"),
+        pytest.param(True, False, id="once Git has registered it"),
+        pytest.param(True, True, id="while Git still holds it locked"),
+    ],
+)
+def test_a_request_to_stop_while_the_worktree_is_added_removes_it(
+    repo: GitRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    stop_handlers: Callable[[Handler], None],
+    registered: bool,
+    locked: bool,
+) -> None:
+    """The cleanup starts before ``git worktree add`` does.
+
+    A stop that arrives while Git adds the worktree leaves no registration
+    behind, whether or not Git had made one. Git locks a worktree while it
+    adds it, and a locked one is removed too. Nothing is run.
+    """
+    base = start(repo)
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    stop_handlers(callers_handler)
+    real = _git.run
+
+    def run(arguments: Sequence[str], cwd: pathlib.Path) -> str:
+        if list(arguments[:2]) != ["worktree", "add"]:
+            return real(arguments, cwd)
+        if registered:
+            real(arguments, cwd)
+        if locked:
+            lock = ["worktree", "lock", "--reason", "initializing"]
+            real([*lock, arguments[3]], cwd)
+        signal.raise_signal(signal.SIGTERM)
+        raise AssertionError("not reached")
+
+    monkeypatch.setattr(_git, "run", run)
+    with pytest.raises(SystemExit) as raised:
+        commits.main(replay_arguments(repo, base, STAND_IN))
+    assert raised.value.code == 128 + signal.SIGTERM
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+    assert all(handler is callers_handler for handler in handlers())
+
+
+def test_a_worktree_that_cannot_be_removed_is_reported(
+    repo: GitRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Only a worktree Git does not know is let go without a word."""
+    base = start(repo)
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    real = _git.run
+
+    def run(arguments: Sequence[str], cwd: pathlib.Path) -> str:
+        if list(arguments[:2]) == ["worktree", "remove"]:
+            raise _git.GitError("git worktree remove failed: disk on fire")
+        return real(arguments, cwd)
+
+    monkeypatch.setattr(_git, "run", run)
+    assert commits.main(replay_arguments(repo, base)) == 2
+    assert capsys.readouterr().err.endswith(
+        "commits: git worktree remove failed: disk on fire\n"
+    )
 
 
 @pytest.mark.parametrize(
@@ -1690,10 +1896,13 @@ def test_an_ignored_stop_signal_does_not_stop_the_replay(
     by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
     by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
     stop_handlers(signal.SIG_IGN)
-    seen = signal_during_the_command(monkeypatch, repo, signum)
+    started = signal_during_the_command(monkeypatch, repo, signum)
     assert commits.main(replay_arguments(repo, base, STAND_IN)) == 0
     assert capsys.readouterr().out.startswith("red then green: ")
-    assert seen == [(2, signal.SIG_IGN), (2, signal.SIG_IGN)]
+    assert [(run.worktrees, run.handler, run.calls) for run in started] == [
+        (2, signal.SIG_IGN, ["communicate", "closed"]),
+        (2, signal.SIG_IGN, ["communicate", "closed"]),
+    ]
     assert len(repo.git("worktree", "list").splitlines()) == 1
     assert all(handler is signal.SIG_IGN for handler in handlers())
 
