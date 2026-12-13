@@ -54,7 +54,13 @@ another reason, such as an environment that could not be installed; the
 output of each run goes to standard error so that a reader can. Green is
 exit status 0. Each run happens in a
 temporary ``git worktree``, which is removed afterwards; the test command is
-a parameter, to which the test files are appended.
+a parameter, to which the test files are appended. While a worktree exists,
+a signal that asks the process to stop - SIGTERM, and SIGHUP where there is
+one - is turned into an exit, so that the worktree is removed on the way
+out as it is after Ctrl-C. A process that is killed outright leaves its
+worktree behind; ``git worktree list`` shows it and ``git worktree remove
+--force`` removes it. The test command has no time limit of its own: the CI
+job that runs the replay has one.
 Its default runs pytest from the locked environment with ``--no-cov``: the
 project's pytest settings measure coverage and fail below 100 %, which a
 run of a few test files can never reach, so without that flag no pair could
@@ -72,16 +78,19 @@ root.
 
 import argparse
 from collections.abc import Iterator, Sequence
+import contextlib
 import dataclasses
 import fnmatch
 import pathlib
 import posixpath
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
-from typing import Final
+import types
+from typing import Final, NoReturn
 
 from devtools import _git
 
@@ -115,6 +124,14 @@ DEFAULT_COMMAND: Final = "uv run --locked pytest -q --no-cov"
 
 # The exit statuses of the test command that mean a failed test run.
 RED_STATUSES: Final = (1, 2, 4)
+
+# The signals that ask a process to stop and that Python, left alone, obeys
+# without unwinding. SIGHUP does not exist on Windows.
+STOP_SIGNALS: Final = tuple(
+    signal.Signals[name]
+    for name in ("SIGTERM", "SIGHUP")
+    if name in signal.Signals.__members__
+)
 
 _SUBJECT: Final = re.compile(r"(?P<type>[a-z]+)(?:\([^()\s][^()]*\))?!?: \S.*")
 _IDENTITY: Final = re.compile(r"(?P<name>.*?)\s*<(?P<email>[^<>]*)>")
@@ -425,10 +442,34 @@ def check(commits: Sequence[Commit]) -> list[str]:
     return problems
 
 
+def _stop(signum: int, frame: types.FrameType | None) -> NoReturn:
+    # A signal handler: exits with the status a shell reports for a process
+    # that the signal ended. Raising, unlike dying, runs `finally` blocks.
+    raise SystemExit(128 + signum)
+
+
+@contextlib.contextmanager
+def _stoppable() -> Iterator[None]:
+    # While this is open, a signal in STOP_SIGNALS unwinds the process
+    # instead of ending it where it stands; afterwards the handlers are as
+    # they were.
+    previous = {signum: signal.signal(signum, _stop) for signum in STOP_SIGNALS}
+    try:
+        yield
+    finally:
+        for signum, handler in previous.items():
+            # `None` stands for a handler that was not set from Python and
+            # cannot be put back; the default takes its place.
+            signal.signal(signum, handler or signal.SIG_DFL)
+
+
 def _run_at(root: pathlib.Path, revision: str, command: Sequence[str]) -> int:
     # Runs `command` in a temporary worktree at `revision`, passes its
     # output on to standard error and returns its exit status.
-    with tempfile.TemporaryDirectory(prefix="weightstamp-replay-") as scratch:
+    with (
+        _stoppable(),
+        tempfile.TemporaryDirectory(prefix="weightstamp-replay-") as scratch,
+    ):
         tree = pathlib.Path(scratch) / "tree"
         _git.run(["worktree", "add", "--detach", str(tree), revision], root)
         try:
