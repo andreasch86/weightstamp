@@ -19,6 +19,10 @@ The first tests pin the configuration and where it is read from; the last
 measures a small sample under that configuration, in a separate process, and
 checks that none of the usual ways of hiding code from the measurement has
 any effect.
+
+Which file pytest reads its own settings from is checked once more, at the
+start of every run, by ``tests/conftest.py``; a test below shows that check
+stopping a run.
 """
 
 import json
@@ -26,6 +30,8 @@ import pathlib
 import subprocess
 import sys
 import tomllib
+
+import pytest
 
 
 # Every construct below is one that coverage.py leaves out of its report by
@@ -99,33 +105,92 @@ def test_coverage_tables_hold_the_policy_and_nothing_else(
     }
 
 
-def test_every_test_run_measures_coverage_from_pyproject_alone(
-    repository_root: pathlib.Path,
+def test_pytest_options_ask_for_coverage_with_pyproject_settings(
+    repository_root: pathlib.Path, pytestconfig: pytest.Config
 ) -> None:
-    """The gate is part of every run and has one source of settings.
+    """The options of every run ask for coverage, read from one file.
 
     pytest measures coverage only because its options say so, and
     coverage.py would read a ``.coveragerc`` before ``pyproject.toml``. The
-    options are pinned here, with the configuration file named in them.
+    options are pinned here, with the configuration file named in them: as
+    written in ``pyproject.toml``, and as in force in this run, so that
+    ``-o addopts=...`` on the command line fails here too. ``--no-cov`` on
+    the command line still switches measurement off: the replay of test
+    commits runs that way on purpose, and the command in the workflow is
+    left to review (ADR 0009).
     """
-    with (repository_root / "pyproject.toml").open("rb") as stream:
-        options = tomllib.load(stream)["tool"]["pytest"]["addopts"]
-
-    assert options == [
+    pinned = [
         "--import-mode=importlib",
         "--cov",
         "--cov-config=pyproject.toml",
         "--cov-report=term-missing",
     ]
+    with (repository_root / "pyproject.toml").open("rb") as stream:
+        written = tomllib.load(stream)["tool"]["pytest"]["addopts"]
+
+    assert written == pinned
+    assert pytestconfig.getini("addopts") == pinned
 
 
-def test_no_other_file_configures_coverage(
+def test_no_other_file_configures_pytest_or_coverage(
     repository_root: pathlib.Path,
 ) -> None:
-    """The files coverage.py would also read for settings do not exist."""
-    others = [".coveragerc", "setup.cfg", "tox.ini"]
+    """No file that pytest or coverage.py would read for settings exists.
+
+    pytest prefers each of the first four names to ``pyproject.toml``, and
+    one of them, even empty, would replace every option, ``--cov``
+    included. coverage.py would read the last three.
+    """
+    others = [
+        "pytest.toml",
+        ".pytest.toml",
+        "pytest.ini",
+        ".pytest.ini",
+        ".coveragerc",
+        "setup.cfg",
+        "tox.ini",
+    ]
     found = [name for name in others if (repository_root / name).exists()]
     assert found == []
+
+
+@pytest.mark.parametrize(
+    "name", ["pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini"]
+)
+def test_a_run_with_settings_from_another_file_stops(
+    repository_root: pathlib.Path, tmp_path: pathlib.Path, name: str
+) -> None:
+    """``tests/conftest.py`` stops a run that read another settings file.
+
+    The other file is named on the command line, so that nothing is written
+    into the repository; pytest then takes it in place of
+    ``pyproject.toml``, as it would take one found at the root. Status 4 is
+    pytest's usage error, given before any test is collected.
+    """
+    other = tmp_path / name
+    other.write_text("[pytest]\n", encoding="utf-8")
+
+    # The command is this interpreter and arguments written in this file.
+    run = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-c",
+            str(other),
+            "--collect-only",
+            "-q",
+            str(repository_root / "tests"),
+        ],
+        capture_output=True,
+        check=False,
+        cwd=repository_root,
+        text=True,
+        timeout=120,
+    )
+
+    assert run.returncode == 4, run.stdout + run.stderr
+    assert f"pytest read its settings from {other}," in run.stderr
 
 
 def test_nothing_is_hidden_from_the_measurement(

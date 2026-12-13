@@ -201,8 +201,10 @@ filterwarnings = ["error"]
 # `while True:`, changed no result in the same trial.
 # tests/unit/test_coverage_policy.py holds these two tables to this exact
 # content, holds pytest's options above to `--cov` with this file as the
-# only source of settings, and checks that the pragmas really have no
-# effect.
+# only source of settings, fails if a file that pytest or coverage.py
+# would read in its place exists, and checks that the pragmas really have
+# no effect. tests/conftest.py stops any run in which pytest read its
+# settings from a file other than this one.
 
 [tool.coverage.run]
 branch = true
