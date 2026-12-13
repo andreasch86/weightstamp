@@ -152,6 +152,75 @@ def test_a_link_out_of_the_repository_fails(target: str) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("element", "target"),
+    [
+        pytest.param('<a href="gone.md">gone</a>', "gone.md", id="anchor"),
+        pytest.param(
+            "<img alt='x' src='shot.png'>",
+            "shot.png",
+            id="image, single quotes",
+        ),
+        pytest.param(
+            '<IMG SRC = "shot.png" />', "shot.png", id="capitals and spaces"
+        ),
+        pytest.param("<a href=gone.md>gone</a>", "gone.md", id="no quotes"),
+        pytest.param(
+            '<a href="gone file.md">gone</a>', "gone file.md", id="with a space"
+        ),
+    ],
+)
+def test_a_broken_link_written_as_html_fails(element: str, target: str) -> None:
+    """The ``href`` and ``src`` of an HTML element are links like any other."""
+    assert problems(f"First line.\n{element}\n") == [
+        (2, f"link to {target!r} does not resolve to a tracked file")
+    ]
+
+
+@pytest.mark.parametrize(
+    "element",
+    [
+        pytest.param('<a href="plan.md#part">plan</a>', id="anchor"),
+        pytest.param('<img src="a file.md" alt="x">', id="with a space"),
+        pytest.param('<a href="https://example.org/x.md">web</a>', id="https"),
+        pytest.param('<a href="#section">here</a>', id="same page"),
+        pytest.param("`<a href='nowhere.md'>`", id="code span"),
+        pytest.param("The attribute href = is written so.", id="no value"),
+    ],
+)
+def test_links_written_as_html_that_resolve_pass(element: str) -> None:
+    """The same rules as for a Markdown link decide."""
+    assert problems(f"{element}\n") == []
+
+
+@pytest.mark.parametrize(
+    ("link", "label"),
+    [
+        pytest.param("[the plan][nope]", "nope", id="full reference"),
+        pytest.param("[nope][]", "nope", id="collapsed reference"),
+        pytest.param("![a shot][Nope  Here]", "Nope  Here", id="image"),
+    ],
+)
+def test_a_reference_link_without_a_definition_fails(
+    link: str, label: str
+) -> None:
+    """A label that no line of the file defines leads nowhere."""
+    assert problems(f"[other]: plan.md\n\nSee {link}.\n") == [
+        (3, f"link label [{label}] is not defined in this file")
+    ]
+
+
+def test_a_reference_link_with_a_definition_passes() -> None:
+    """The definition may come later; case and spacing do not matter."""
+    text = (
+        "See [the plan][Plan], [plan][] and [a  record][the\trecord].\n"
+        "\n"
+        "[plan]: plan.md\n"
+        "[The Record]: decisions/0001-tooling.md\n"
+    )
+    assert problems(text) == []
+
+
 def test_links_resolve_from_the_directory_of_their_file() -> None:
     """The same link means different files in different directories."""
     assert problems("[plan](docs/plan.md)\n", source="README.md") == []
@@ -174,6 +243,33 @@ def test_an_undefined_reference_tag_fails() -> None:
         (2, "reference tag [R-NOPE] is not in docs/references.md"),
         (2, "reference tag [R-lower] is not in docs/references.md"),
     ]
+
+
+@pytest.mark.parametrize(
+    "citation",
+    [
+        pytest.param("[R-NOPE, R-ONE]", id="two tags, comma"),
+        pytest.param("[R-ONE,R-NOPE]", id="two tags, no space"),
+        pytest.param("[R-ONE; R-NOPE]", id="two tags, semicolon"),
+        pytest.param("[R-NOPE \u00a73]", id="tag and section"),
+        pytest.param("[R-NOPE; p. 2]", id="tag and page"),
+        pytest.param("[see R-NOPE]", id="tag after a word"),
+        pytest.param("[ R-NOPE ]", id="tag with spaces around it"),
+        pytest.param("[the R-NOPE entry](plan.md)", id="tag in a link text"),
+    ],
+)
+def test_a_tag_is_checked_wherever_it_stands_in_square_brackets(
+    citation: str,
+) -> None:
+    """Company inside the brackets does not hide an undefined tag."""
+    assert problems(f"As {citation} says.\n") == [
+        (1, "reference tag [R-NOPE] is not in docs/references.md")
+    ]
+
+
+def test_defined_tags_pass_in_company() -> None:
+    """Several tags, or a tag with a section, in one pair of brackets."""
+    assert problems("[R-ONE, R-TWO-2] and [R-ONE \u00a73; p. 2].\n") == []
 
 
 def test_tags_and_links_inside_tables_are_checked() -> None:
