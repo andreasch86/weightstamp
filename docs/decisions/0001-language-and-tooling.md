@@ -26,7 +26,10 @@ The record was amended on 2026-12-13, when the pipeline was built: the
 coverage policy has no exclusions (ADR 0009), the checks of our own live in
 a tested `devtools` package, the two tools that were blocked on licences
 are admitted, and the list of jobs says which exist and which wait for a
-later decision record.
+later decision record. It was amended again the same day, after the review
+of the pipeline: uv is pinned by checksum as well as by version, and the
+record says what uv's own cooldown does to a security fix and what is
+known about Dependabot's uv.
 
 ## Decision drivers
 
@@ -152,14 +155,26 @@ Adopt the "Chosen" column. Points that need saying beyond the table:
   upstream library moves only by a reviewed change of its pin, gated by the
   compatibility tests. Neither is a dependency yet; each exemption is
   written into the configuration when its library is added. Dependabot's
-  cooldown never delays a security update [R-GH-DEPENDABOT-OPTIONS].
+  cooldown never delays a security update [R-GH-DEPENDABOT-OPTIONS]. uv's
+  `exclude-newer` does: it locks no release younger than seven days, for
+  Dependabot or for a person, while `pip-audit` fails as soon as an
+  advisory is published. The way to take a fix inside the window is uv's
+  own per-package override, `exclude-newer-package`, added for that
+  package and removed when the release is seven days old;
+  `CONTRIBUTING.md` gives the steps.
   Dependabot documents uv support at an older uv version
   [R-GH-DEPENDABOT], so the first update is treated as a trial; Renovate is
-  the fallback.
+  the fallback. Read on 2026-12-13, Dependabot's own source pins uv 0.13.7,
+  which is outside the range `pyproject.toml` requires, so its uv updates
+  are expected to fail until its uv catches up; that was read, not seen in
+  a run, and what to do about it is put to the owner.
 * **Actions are pinned to full commit hashes** with the version in a comment;
   default workflow permissions are read-only [R-GH-ACTIONS-SEC]. Each hash
   was checked against its release tag with `git ls-remote`, and each
-  action's inputs were read at that commit [R-ACTIONS-PINNED].
+  action's inputs were read at that commit [R-ACTIONS-PINNED]. uv itself
+  is pinned by version and by the SHA-256 of its release archive for each
+  kind of runner, written in the workflows; the action that installs it
+  accepts no archive without a checksum.
 * **`main` is protected** by a ruleset: changes arrive by pull request, the
   `ci-gate` check is required, and the owner merges [R-GH-BRANCHES],
   [R-GH-RULESETS]. Standard runners are free for public repositories
@@ -180,8 +195,10 @@ push to `main`: `lint` (Ruff: lint and format) · `typing` (mypy, strict) ·
 `architecture` (import-linter) · `test` (the whole suite with the coverage
 gate, on Linux, macOS and Windows with Python 3.12, and on Linux with the
 newest Python the locked tools support) · `licences` (writes the software
-bill of materials, checks every licence against the policy and checks that
-the generated notices are current; ADR 0004) · `headers` (licence headers)
+bill of materials, checks every licence against the policy, checks that
+no locked package is left unjudged because it is installed on another
+platform only, and checks that the generated notices are current;
+ADR 0004) · `headers` (licence headers)
 · `wording` (fails on "certified", "compliant", "compliance", "validated",
 "audited", "quantum-proof", "future-proof", "unbreakable" or
 "military-grade" unless the sentence is listed, word for word, in an
@@ -194,7 +211,8 @@ must carry that person's `Signed-off-by`, a commit made in the assistant's
 session must carry `Assisted-by:` and no `Signed-off-by`, and Dependabot's
 commits are exempt; and a replay that shows each `test:` commit failing and
 the next commit passing; ADR 0010) · `audit` (lock check, pip-audit) ·
-`workflows` (zizmor) · `secrets` (gitleaks over the branch's history) ·
+`workflows` (zizmor, its offline audits) · `secrets` (gitleaks over the
+branch's history) ·
 `dependency-review` (pull requests only) · `build` (wheel and source
 distribution; the wheel holds the package and nothing else) · `ci-gate`
 (depends on every job above and fails unless each one succeeded, or was

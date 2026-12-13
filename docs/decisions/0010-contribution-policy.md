@@ -83,14 +83,20 @@ The build decides which rule applies from the commit's author:
 
 | Kind | Recognised by | Rule |
 |---|---|---|
-| The assistant's commit | author e-mail `noreply@anthropic.com` | must carry `Assisted-by:`; must not carry `Signed-off-by:` |
+| The assistant's commit | author e-mail `noreply@anthropic.com` | must carry an `Assisted-by:` trailer with a value, the name of the tool; must not carry `Signed-off-by:`, as a trailer or as a line anywhere else in its message |
 | An automated account's commit | author name ends in `[bot]` (Dependabot, for one) | exempt: no person wrote it, and no person can sign for it |
 | A person's commit | every other commit | must carry a `Signed-off-by:` whose name and e-mail match its author |
 
 The assistant's address is tested first, so a name ending in `[bot]` does
 not exempt a commit that carries it. Merge commits inside a pull request
-are skipped. A pull request from Dependabot is still merged by the owner,
-with the owner's sign-off on the merge.
+are skipped, and the check names each one it skipped. A pull request from
+Dependabot is still merged by the owner, with the owner's sign-off on the
+merge.
+
+The build checks that the `Assisted-by:` trailer has a value, not what the
+value says. The sign-off a person must carry is read from the trailers, as
+Git lists them; the sign-off the assistant must not carry is looked for in
+the whole message.
 
 ### 4. Merging
 
@@ -173,9 +179,22 @@ this is a stopgap that reaches only the owner.
   ending in `[bot]`, and so avoid the sign-off rule. Nothing in Git
   prevents it. The control is the owner's review of every pull request: a
   commit from anyone else that claims either identity is refused.
-* Bad: the check on `main` asks for the sign-off of *a* person. It does
-  not know who the owner is. That only the owner can merge is a repository
-  setting, not something the check verifies.
+* Bad: the check on `main` asks for the sign-off of *a* person: a name and
+  an e-mail address that are not those of an automated account, of the
+  assistant or of GitHub itself. It does not know who the owner is, and it
+  does not compare the sign-off with the merge commit's author. That only
+  the owner can merge is a repository setting, not something the check
+  verifies.
+* Bad: **a merge commit inside a pull request is held to none of the
+  rules.** It is skipped whole, so a change that such a commit makes
+  itself, beyond the merge, has no conventional subject, no test before it
+  and no sign-off asked of it. The check names every merge commit it
+  skipped; looking at what one changes is left to the owner's review.
+* Bad: the replay judges red and green by the exit status of the test
+  command. It refuses a test commit in which no test ran, and a code commit
+  that rewrites its own test, but it cannot tell a failed test from a test
+  runner that failed for another reason; the output of each run is kept in
+  the job's log for a reader to judge.
 * Bad: that the owner's sign-off on a merge covers the assistant's commits
   is this project's own construction. The certificate was written in 2004
   and 2006 and does not mention AI tools; what the owner's declaration
@@ -206,8 +225,9 @@ this is a stopgap that reaches only the owner.
 * `tests/devtools/test_commits.py` builds temporary Git repositories and
   checks each rule in both directions: a person's commit without a
   matching sign-off fails; the assistant's commit fails without
-  `Assisted-by:` and fails with any sign-off; an automated account's commit
-  is exempt; a merge without a person's sign-off fails.
+  `Assisted-by:`, with an `Assisted-by:` that names nothing, and with a
+  sign-off anywhere in its message; an automated account's commit is
+  exempt; a merge without a person's sign-off fails.
 * The repository settings in section 4 are applied by the owner and listed
   in the pull request that brings this record. No tool in the repository
   checks them.

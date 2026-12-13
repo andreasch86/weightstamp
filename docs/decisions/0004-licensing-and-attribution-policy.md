@@ -155,7 +155,13 @@ replacement that needs none, before it is added:
 2. *Fail the build.* CI generates the CycloneDX software bill of materials
    [R-CYCLONEDX] from the locked environment and checks every component
    against the rule and the exceptions file. An unknown, missing or
-   disallowed licence fails the build.
+   disallowed licence fails the build. The bill of materials describes the
+   one platform it is written on, so the gate also reads the lockfile: a
+   locked package that is not a component, because it is installed on
+   another platform only, fails the build unless a manual determination
+   (rule 4) records its licence for the locked version, and that licence
+   is then held to this rule like any other. `colorama`, which the test
+   runner needs on Windows only, is the first such package.
 3. *Dual licences.* A package offered under a choice (`A OR B`) passes if
    one choice is allowed — `cryptography`, `blake3` and `tuf` are such
    cases — and the notices record the licence relied on. Where every part
@@ -166,10 +172,15 @@ replacement that needs none, before it is added:
    a manual determination is recorded there: what was inspected, the
    conclusion and the date. `sigstore-models` is the first: release 0.0.6
    declares no licence, and the licence file in its wheel is the MIT
-   licence.
+   licence. A determination is the record of one inspection. It names the
+   version that was inspected and the licence entries its metadata gave,
+   and it settles that release with those entries only: for another
+   version, or other entries, the gate fails until the licence file has
+   been read again.
 5. *Generate attribution.* `THIRD_PARTY_NOTICES.md` (name, version, licence,
-   copyright notice) is generated from the same bill of materials; the
-   build fails if the committed file is stale.
+   and the copyright notice where the bill of materials carries one) is
+   generated from the same bill of materials; the build fails if the
+   committed file is stale.
 6. *Credit upstream prominently.* The README names and links the upstream
    library, its specification and Sigstore near the top; `NOTICE` credits
    them; `CITATION.cff` [R-CFF] lists them as the works this one builds on.
@@ -217,16 +228,29 @@ last row is not copied at all.
   own before there was a bill of materials to gate on.
 * Bad: a strict gate will block a routine dependency update whenever a new
   licence appears, until the owner rules. That is the intended behaviour.
-* Bad: copyright notices are often missing from package metadata; the
-  generator falls back to the licence file and flags gaps for completion by
-  hand.
+* Bad: the generated notices name no copyright holder today. The
+  bill-of-materials tool reports no copyright notices for Python packages,
+  so every entry carries one fixed sentence that points to the licence file
+  distributed with the package. The generator does not read licence files
+  and flags nothing. Real notices need either the tool's option that
+  gathers licence texts, with the notices extracted from them, or
+  completion by hand; neither is built. This matters from the first
+  runtime dependency on, since attribution is owed for what is distributed.
+* Bad: a manual determination has to be made again whenever its package
+  moves to another version. That is the price of a record that says what
+  was actually read.
+* Bad: the notices describe the platform the bill of materials is written
+  on. A package installed on another platform only is judged by the gate
+  but is not listed in them.
 
 ### Confirmation
 
 * CI job `licences` writes the bill of materials and fails on a disallowed
   licence, on a package with blank metadata and no recorded determination,
-  and on an exception whose recorded licence no longer matches; the tests
-  of the gate inject each of these.
+  on a determination made for another version or for other metadata, on a
+  locked package that neither the bill of materials nor a determination
+  covers, and on an exception whose recorded licence no longer matches;
+  the tests of the gate inject each of these.
 * The same job fails when `THIRD_PARTY_NOTICES.md` is stale.
 * CI job `headers` fails on a Python or shell file without the header.
 * Review checklist item on every pull request that changes a dependency or
@@ -243,6 +267,14 @@ last row is not copied at all.
 
 ## More information
 
+* Amended on 2026-12-13, after the review of the pipeline, in three places
+  whose wording the owner had approved that day: rule 2 (the gate also
+  compares the lockfile with the bill of materials), rule 4 (a manual
+  determination settles one release with the metadata it had), and rule 5
+  with the consequences (what the generated notices hold, and that today
+  they name no copyright holder). The changes make the rules stricter or
+  describe the generator as it is; they are put to the owner with the pull
+  request that builds the pipeline.
 * Licence-check data: resolved with `uv` for CPython 3.12 on 2026-12-05
   (tooling and cloud packages) and 2026-12-09 (the upstream library,
   release 1.1.1). The lockfile was first built on 2026-12-13, with the

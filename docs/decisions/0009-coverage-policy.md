@@ -123,9 +123,12 @@ which is why this record is accepted without a ruling.
   and that the report fails below the threshold.
 * The `test` job runs the whole suite with the gate on Linux, macOS and
   Windows.
-* Not checked by a test: that the test run measures coverage at all. That
-  rests on `--cov` in pytest's options in `pyproject.toml` and on the
-  command in the workflow, and a change to either is caught by review, not
+* The same file holds pytest's options in `pyproject.toml` to `--cov` and
+  to `--cov-config=pyproject.toml`, and fails if a `.coveragerc`, a
+  `setup.cfg` or a `tox.ini` exists: coverage.py would read the first of
+  those before `pyproject.toml`, and with it a different policy.
+* Not checked by a test: the command in the workflow. That the `test` job
+  runs plain `pytest`, and so with those options, is caught by review, not
   by the build.
 
 ## Pros and cons of the options

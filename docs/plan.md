@@ -151,7 +151,7 @@ written. The conflicts:
 | 2 — hybrid signatures and the format | They do not fit: a bundle carries exactly one signature, and Sigstore has declined hybrid signatures inside a bundle [R-SIGSTORE-BUNDLE], [R-SIGSTORE-PQC] | **Ruling.** Two separate signature files plus a verifier policy that requires both. The gap — no upstream verification policy or file layout for two signatures — is documented in ADR 0003 and ADR 0006 and raised in the draft proposal (its question 4) |
 | 2 — "extend the library" | The library has no public extension point for a signer, and its last release is over a year old | A separate package that depends on upstream; new code written as upstream-shaped pieces, each small enough to offer as one pull request (section 6); the dependency pinned (ADR 0006) |
 | 2 — "its signature format" | Post-quantum signatures belong in bundle version 2, an unreleased draft marked unstable [R-SIGSTORE-BUNDLE-V2] | Follow the draft exactly; label that path experimental; keep it behind a port; re-synchronise when the draft changes (section 9) |
-| Licensing — MIT, BSD and Apache 2.0 only | Eight packages that the brief, the tooling or the upstream library require fall outside those licences | **Ruling.** Eight exceptions admitted by name (ADR 0004); anything else stops the build |
+| Licensing — MIT, BSD and Apache 2.0 only | Twelve packages that the brief, the tooling or the upstream library require fall outside those licences | **Ruling.** Twelve exceptions admitted by name, eight on 2026-12-09 and four more on 2026-12-13 (ADR 0004); anything else stops the build |
 | Testing — official NIST known-answer vectors | The library signs only with fresh randomness, so NIST's signature-*generation* vectors cannot be reproduced byte for byte | Run the official key-generation and verification vectors; use the generation vectors as verification cases; evidence signing by round trips and an independent verifier. Stated in the limitations |
 | GitHub — create the public repository with `gh` | GitHub refused the request from this session, and the session may only create private repositories | You create the empty public repository; I do everything after that (section 9) |
 | GitHub — Projects board | Needs a token with the `project` scope, which this session does not have [R-GH-PROJECTS], so I can neither create the board nor keep it current (order of work, step 4) | **Ruling (2026-12-13).** I prepare a one-command script; you run it once to create the board and again at each milestone report to bring it up to date (section 9) |
@@ -296,7 +296,7 @@ decision record of its own and your ruling.
 | `CONTRIBUTING.md` | Sign-off required from every contributor [R-DCO]; the test-first protocol; `Assisted-by:` trailers (ADR 0010) |
 | `CODE_OF_CONDUCT.md` | Contributor Covenant 3.0 [R-COVENANT], adopted by link and not copied, so that no ruling on its licence (CC BY-SA 4.0) is needed (ADR 0004, ADR 0010) |
 | `CITATION.cff` | How to cite the project; credits the upstream library prominently |
-| `THIRD_PARTY_NOTICES.md` | Generated from the software bill of materials: name, version, licence, copyright notice |
+| `THIRD_PARTY_NOTICES.md` | Generated from the software bill of materials: name, version, licence, and the copyright notice where the bill of materials carries one. Today it carries none, so every entry points to the package's own licence file instead (ADR 0004) |
 
 Every decision record is written before the code it governs and cites
 entries in `references.md` (standard, version, date, link). Wording rule
