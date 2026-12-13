@@ -19,9 +19,13 @@ vulnerability*. Only the repository's maintainers can read what you send.
 No e-mail address is published for reports.
 
 Please do not open a public issue, pull request or discussion about a
-suspected vulnerability. If the form is not available to you, open an issue
-that says only that you have a security report and need a private channel,
-with no details.
+suspected vulnerability. If the form is not available to you, ask for a
+private channel in public, without details: open an issue with the
+[bug report form](https://github.com/andreasch86/weightstamp/issues/new?template=bug.yml),
+write "Security report: private channel needed" in its first field and
+"not applicable" in the others, and tick its last box, which says that the
+issue holds no details of a vulnerability. Say nothing more there. Blank
+issues are switched off, so that form is the way to do it.
 
 A useful report says:
 
@@ -36,13 +40,13 @@ A useful report says:
 
 * **Best effort.** The project is maintained in spare time. There are no
   guaranteed response times and no service levels of any kind.
-* The maintainer reads every report, says when it has been read, and then
-  says whether it is accepted as a vulnerability and what is planned.
+* The maintainer aims to acknowledge each report, and then to say whether
+  it is accepted as a vulnerability and what is planned.
 * An accepted report is handled in a private GitHub security advisory,
-  where you can follow and discuss the fix. You are credited in the
-  published advisory unless you ask not to be.
-* Please allow reasonable time for a fix before you publish. The date of
-  publication is agreed with you.
+  where you can follow and discuss the fix. Credit in the published
+  advisory is offered unless you ask not to be named.
+* Please allow reasonable time for a fix before you publish. The
+  maintainer will try to agree a date of publication with you.
 * **No bounty.** The project pays no rewards.
 
 ## Supported versions

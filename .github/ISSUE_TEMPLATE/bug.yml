@@ -25,7 +25,9 @@ body:
         best-effort basis.
 
         **Do not report a security vulnerability here.** Use the private
-        form linked from SECURITY.md instead.
+        form linked from SECURITY.md instead. If that form is not
+        available to you, SECURITY.md says how to ask for a private
+        channel with this form, without giving any details.
   - type: textarea
     id: what-happened
     attributes:
@@ -66,9 +68,9 @@ body:
   - type: checkboxes
     id: not-a-vulnerability
     attributes:
-      label: Not a vulnerability
+      label: No details of a vulnerability
       options:
         - label: >-
-            This report is not about a security vulnerability. (Those go
-            through the private form, never a public issue.)
+            This issue holds no details of a security vulnerability. (Those
+            go through the private form, never a public issue.)
           required: true
