@@ -1875,6 +1875,124 @@ def test_a_worktree_that_cannot_be_removed_is_reported(
     )
 
 
+@pytest.fixture
+def interrupt_handler() -> Iterator[Callable[[Handler], None]]:
+    """Sets the handler of SIGINT, Ctrl-C's signal; the old one comes back."""
+    saved = signal.getsignal(signal.SIGINT)
+
+    def install(handler: Handler) -> None:
+        signal.signal(signal.SIGINT, handler)
+
+    yield install
+    signal.signal(signal.SIGINT, signal.SIG_DFL if saved is None else saved)
+
+
+def signal_as_the_worktree_is_removed(
+    monkeypatch: pytest.MonkeyPatch, signum: signal.Signals
+) -> None:
+    """Raises ``signum`` in the replay as it asks Git to remove a worktree.
+
+    Git then removes it all the same: what a request to stop does to Git's
+    own process is not the replay's to decide, and here Git is not asked.
+    """
+    real = _git.run
+
+    def run(arguments: Sequence[str], cwd: pathlib.Path) -> str:
+        if list(arguments[:2]) == ["worktree", "remove"]:
+            signal.raise_signal(signum)
+        return real(arguments, cwd)
+
+    monkeypatch.setattr(_git, "run", run)
+
+
+@pytest.mark.parametrize(
+    "signum", commits.STOP_SIGNALS, ids=lambda signum: signum.name
+)
+def test_a_request_to_stop_while_the_worktree_is_removed_waits(
+    repo: GitRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    stop_handlers: Callable[[Handler], None],
+    signum: signal.Signals,
+) -> None:
+    """A stop signal that comes while Git removes the worktree is put off.
+
+    Taken at once, it would end the removal part-way, and the worktree
+    would stay registered after its directory had gone. The replay lets the
+    removal finish and then exits with the signal's status. The handlers
+    are put back afterwards, the very same objects, SIGINT's included.
+    """
+    base = start(repo)
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    stop_handlers(callers_handler)
+    interrupt = signal.getsignal(signal.SIGINT)
+    signal_as_the_worktree_is_removed(monkeypatch, signum)
+    with pytest.raises(SystemExit) as raised:
+        commits.main(replay_arguments(repo, base))
+    assert raised.value.code == 128 + signum
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+    assert all(handler is callers_handler for handler in handlers())
+    assert signal.getsignal(signal.SIGINT) is interrupt
+
+
+def test_ctrl_c_while_the_worktree_is_removed_waits(
+    repo: GitRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ctrl-C that comes while Git removes the worktree is put off as well.
+
+    Once the worktree is gone, it raises KeyboardInterrupt, as it would
+    have, and SIGINT has its handler back. A Ctrl-C typed at a terminal
+    reaches Git's own process too, which this cannot change.
+    """
+    base = start(repo)
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    interrupt = signal.getsignal(signal.SIGINT)
+    signal_as_the_worktree_is_removed(monkeypatch, signal.SIGINT)
+    with pytest.raises(KeyboardInterrupt):
+        commits.main(replay_arguments(repo, base))
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+    assert signal.getsignal(signal.SIGINT) is interrupt
+
+
+@pytest.mark.parametrize(
+    "signum",
+    [*commits.STOP_SIGNALS, signal.SIGINT],
+    ids=lambda signum: signum.name,
+)
+def test_an_ignored_signal_while_the_worktree_is_removed_stays_ignored(
+    repo: GitRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stop_handlers: Callable[[Handler], None],
+    interrupt_handler: Callable[[Handler], None],
+    signum: signal.Signals,
+) -> None:
+    """Putting a signal off does not take away that it is ignored.
+
+    A replay run under ``nohup``, or as a background job of a shell that
+    does not control jobs, which starts it with SIGINT ignored, finishes
+    as if the signal had not come.
+    """
+    base = start(repo)
+    by_person(
+        repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
+    )
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    stop_handlers(signal.SIG_IGN)
+    interrupt_handler(signal.SIG_IGN)
+    signal_as_the_worktree_is_removed(monkeypatch, signum)
+    assert commits.main(replay_arguments(repo, base)) == 0
+    assert capsys.readouterr().out.startswith("red then green: ")
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+    assert all(handler is signal.SIG_IGN for handler in handlers())
+    assert signal.getsignal(signal.SIGINT) is signal.SIG_IGN
+
+
 @pytest.mark.parametrize(
     "signum", commits.STOP_SIGNALS, ids=lambda signum: signum.name
 )
