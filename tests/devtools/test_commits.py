@@ -1671,11 +1671,22 @@ class StandIn:
         self.calls.append("kill")
 
 
+class StoppedAgain(StandIn):
+    """A stand-in during whose wait to end the signal comes once more."""
+
+    def wait(self, timeout: float | None = None) -> int:
+        """Records the wait, and raises the signal again during it."""
+        self.calls.append(f"wait {timeout}")
+        signal.raise_signal(self.signum)
+        return 1
+
+
 def signal_during_the_command(
     monkeypatch: pytest.MonkeyPatch,
     repo: GitRepo,
     signum: signal.Signals,
     stubborn: bool = False,
+    stand_in: type[StandIn] = StandIn,
 ) -> list[StandIn]:
     """Raises ``signum`` in the replay while the stand-in command runs.
 
@@ -1689,7 +1700,7 @@ def signal_during_the_command(
             return real(command, **options)
         worktrees = len(repo.git("worktree", "list").splitlines())
         cwd = pathlib.Path(options["cwd"])
-        started.append(StandIn(cwd, signum, stubborn, worktrees))
+        started.append(stand_in(cwd, signum, stubborn, worktrees))
         return started[-1]
 
     monkeypatch.setattr(subprocess, "Popen", popen)
@@ -1748,6 +1759,44 @@ def test_a_request_to_stop_still_removes_the_worktree(
                 "closed",
             ],
         )
+    ]
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+    assert all(handler is callers_handler for handler in handlers())
+
+
+@pytest.mark.parametrize(
+    "signum", commits.STOP_SIGNALS, ids=lambda signum: signum.name
+)
+def test_a_second_request_to_stop_does_not_skip_the_kill(
+    repo: GitRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    stop_handlers: Callable[[Handler], None],
+    signum: signal.Signals,
+) -> None:
+    """A request to stop during the wait for the command still ends in a kill.
+
+    Without the kill, leaving the process's ``with`` block would wait for
+    it with no time limit, and a command that ignores the request to end
+    would hold the replay up for as long as it ran.
+    """
+    base = start(repo)
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    stop_handlers(callers_handler)
+    started = signal_during_the_command(
+        monkeypatch, repo, signum, stand_in=StoppedAgain
+    )
+    with pytest.raises(SystemExit) as raised:
+        commits.main(replay_arguments(repo, base, STAND_IN))
+    assert raised.value.code == 128 + signum
+    assert [run.calls for run in started] == [
+        [
+            "communicate",
+            "terminate",
+            f"wait {commits.GRACE_SECONDS}",
+            "kill",
+            "closed",
+        ]
     ]
     assert len(repo.git("worktree", "list").splitlines()) == 1
     assert all(handler is callers_handler for handler in handlers())
