@@ -14,13 +14,14 @@
 
 """Tests for the commit gates."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 import pathlib
 import runpy
 import shlex
 import signal
 import subprocess
 import sys
+import types
 from typing import Any
 
 import pytest
@@ -1571,11 +1572,79 @@ def test_the_signals_that_ask_the_replay_to_stop() -> None:
     assert [signum.name for signum in commits.STOP_SIGNALS] == expected
 
 
+# What signal.getsignal gives and signal.signal takes.
+Handler = (
+    Callable[[int, types.FrameType | None], Any] | int | signal.Handlers | None
+)
+
+
+def callers_handler(signum: int, frame: types.FrameType | None) -> None:
+    """A handler the caller of the replay set, which must come back."""
+    raise AssertionError(f"the caller's handler ran for signal {signum}")
+
+
+@pytest.fixture
+def stop_handlers() -> Iterator[Callable[[Handler], None]]:
+    """Sets the handler of every stop signal; the old ones come back after.
+
+    Under pytest every stop signal starts at its default, so a test that
+    only compared with what it found would not notice a replay that put
+    the default back instead of what the caller had set.
+    """
+    saved = {
+        signum: signal.getsignal(signum) for signum in commits.STOP_SIGNALS
+    }
+
+    def install(handler: Handler) -> None:
+        for signum in commits.STOP_SIGNALS:
+            signal.signal(signum, handler)
+
+    yield install
+    for signum, handler in saved.items():
+        signal.signal(signum, signal.SIG_DFL if handler is None else handler)
+
+
+def handlers() -> list[Handler]:
+    """The handler of each stop signal, as it is now."""
+    return [signal.getsignal(signum) for signum in commits.STOP_SIGNALS]
+
+
+STAND_IN = "stand-in-for-the-test-command"
+
+
+def signal_during_the_command(
+    monkeypatch: pytest.MonkeyPatch, repo: GitRepo, signum: signal.Signals
+) -> list[tuple[int, Handler]]:
+    """Raises ``signum`` in the replay while the stand-in command runs.
+
+    The stand-in fails before the feature exists and passes after. Each
+    run adds to the list returned the number of worktrees and the handler
+    of ``signum`` as they were when the signal was raised.
+    """
+    seen: list[tuple[int, Handler]] = []
+    real = subprocess.run
+
+    def run(command: Sequence[str], **options: Any) -> Any:
+        if command[0] != STAND_IN:
+            return real(command, **options)
+        worktrees = len(repo.git("worktree", "list").splitlines())
+        seen.append((worktrees, signal.getsignal(signum)))
+        signal.raise_signal(signum)
+        done = (pathlib.Path(options["cwd"]) / "src" / "feature.py").is_file()
+        return subprocess.CompletedProcess(command, 0 if done else 1, "ran\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    return seen
+
+
 @pytest.mark.parametrize(
     "signum", commits.STOP_SIGNALS, ids=lambda signum: signum.name
 )
 def test_a_request_to_stop_still_removes_the_worktree(
-    repo: GitRepo, monkeypatch: pytest.MonkeyPatch, signum: signal.Signals
+    repo: GitRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    stop_handlers: Callable[[Handler], None],
+    signum: signal.Signals,
 ) -> None:
     """A signal that asks the replay to stop does not skip its cleanup.
 
@@ -1584,43 +1653,70 @@ def test_a_request_to_stop_still_removes_the_worktree(
     registered and on disk. The replay turns the signal into an exit, with
     the status a shell gives a process ended by that signal, so the
     worktree is removed on the way out. Here the signal arrives while the
-    test command would be running.
+    test command would be running. The caller's own handlers are put back
+    afterwards, the very same objects.
     """
     base = start(repo)
     by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
     by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
-    before = signal.getsignal(signum)
-    during = []
-    real = subprocess.run
-
-    def run(command: Sequence[str], **options: Any) -> Any:
-        if command[0] != "stand-in-for-the-test-command":
-            return real(command, **options)
-        during.append(len(repo.git("worktree", "list").splitlines()))
-        signal.raise_signal(signum)
-        return subprocess.CompletedProcess(command, 0, "not reached\n")
-
-    monkeypatch.setattr(subprocess, "run", run)
-    arguments = replay_arguments(repo, base, "stand-in-for-the-test-command")
+    stop_handlers(callers_handler)
+    seen = signal_during_the_command(monkeypatch, repo, signum)
     with pytest.raises(SystemExit) as raised:
-        commits.main(arguments)
+        commits.main(replay_arguments(repo, base, STAND_IN))
     assert raised.value.code == 128 + signum
-    assert during == [2]
+    assert [worktrees for worktrees, _ in seen] == [2]
     assert len(repo.git("worktree", "list").splitlines()) == 1
-    assert signal.getsignal(signum) is before
+    assert all(handler is callers_handler for handler in handlers())
 
 
-def test_the_signal_handlers_are_put_back_after_each_run(repo: GitRepo) -> None:
+@pytest.mark.parametrize(
+    "signum", commits.STOP_SIGNALS, ids=lambda signum: signum.name
+)
+def test_an_ignored_stop_signal_does_not_stop_the_replay(
+    repo: GitRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    stop_handlers: Callable[[Handler], None],
+    signum: signal.Signals,
+) -> None:
+    """A signal the caller ignores stays ignored, as under ``nohup``.
+
+    ``nohup`` starts a command with SIGHUP ignored, so that it outlives the
+    terminal; a replay started that way must not be stopped by a hangup.
+    The replay leaves such a signal alone while it runs and finishes as if
+    the signal had not come.
+    """
+    base = start(repo)
+    by_person(repo, "test: the feature", {"tests/test_feature.py": "\n"})
+    by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
+    stop_handlers(signal.SIG_IGN)
+    seen = signal_during_the_command(monkeypatch, repo, signum)
+    assert commits.main(replay_arguments(repo, base, STAND_IN)) == 0
+    assert capsys.readouterr().out.startswith("red then green: ")
+    assert seen == [(2, signal.SIG_IGN), (2, signal.SIG_IGN)]
+    assert len(repo.git("worktree", "list").splitlines()) == 1
+    assert all(handler is signal.SIG_IGN for handler in handlers())
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        pytest.param(callers_handler, id="a handler of the caller's"),
+        pytest.param(signal.SIG_IGN, id="ignored"),
+    ],
+)
+def test_the_signal_handlers_are_put_back_after_each_run(
+    repo: GitRepo, stop_handlers: Callable[[Handler], None], handler: Handler
+) -> None:
     """Outside a run of the test command the process is as it was."""
     base = start(repo)
     by_person(
         repo, "test: the feature", {"tests/test_feature.py": FEATURE_TEST}
     )
     by_person(repo, "feat: the feature", {"src/feature.py": "x = 1\n"})
-    before = [signal.getsignal(signum) for signum in commits.STOP_SIGNALS]
+    stop_handlers(handler)
     assert commits.main(replay_arguments(repo, base)) == 0
-    after = [signal.getsignal(signum) for signum in commits.STOP_SIGNALS]
-    assert after == before
+    assert all(after is handler for after in handlers())
 
 
 @pytest.mark.parametrize(
