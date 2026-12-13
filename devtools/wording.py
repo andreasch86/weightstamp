@@ -14,7 +14,8 @@
 
 """Forbidden-claims check (hard rule 4).
 
-Tracked text files must not use the words in ``FORBIDDEN_WORDS``: each one
+Tracked text files - those with a suffix in ``SUFFIXES``, and the files
+named in ``NAMES`` - must not use the words in ``FORBIDDEN_WORDS``: each one
 claims an outside assessment, or an absolute property, that this project
 does not have. Matching ignores case and takes whole words only: a word
 run together with other letters or digits is not a use. An underscore is
@@ -73,6 +74,9 @@ SUFFIXES: Final = (
     ".sh",
     ".txt",
 )
+
+# Text files without a suffix, by their path from the repository root.
+NAMES: Final = ("NOTICE",)
 
 ALLOW_FILE: Final = "wording-allow.toml"
 
@@ -235,7 +239,8 @@ def check(root: pathlib.Path, allow_file: pathlib.Path) -> list[str]:
     problems = []
     used = set()
     for path in _git.tracked_files(root):
-        if not path.lower().endswith(SUFFIXES) or path == skipped:
+        is_text = path.lower().endswith(SUFFIXES) or path in NAMES
+        if not is_text or path == skipped:
             continue
         try:
             text = (root / path).read_text(encoding="utf-8")
