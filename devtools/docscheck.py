@@ -28,7 +28,10 @@ the community files) and below ``docs/``:
   in ``[R-...]`` or in company as in ``[R-..., R-... p. 3]`` - is defined in
   the first column of a table in ``docs/references.md``. The name ends at
   the first character that is not a letter, a digit, a hyphen or an
-  underscore, so ``[R-...: section 2]`` cites ``R-...``;
+  underscore, so ``[R-...: section 2]`` cites ``R-...``, and tags joined
+  by a slash, ``[R-.../R-...]``, are each checked. A name inside a web
+  address - a run of characters without white space that holds ``://`` -
+  is part of the address, not a tag;
 * every table - a run of lines starting with ``|`` - has a delimiter row and
   the same number of cells in every row;
 * every code fence is closed.
@@ -102,9 +105,12 @@ _ATTRIBUTE: Final = re.compile(
 _LINK_ATTRIBUTES: Final = frozenset({"href", "src"})
 _BRACKETS: Final = re.compile(r"\[([^\[\]]*)\]")
 # A reference tag: `R-` and a name of letters, digits, hyphens and
-# underscores, not run on from a word, a hyphen or a slash. Punctuation
-# after the name, such as `:` or `.`, is not part of the tag.
-_TAG: Final = re.compile(r"(?<![\w/-])R-[^\W_][\w-]*")
+# underscores, not run on from a word or a hyphen. Punctuation after the
+# name, such as `:` or `.`, is not part of the tag.
+_TAG: Final = re.compile(r"(?<![\w-])R-[^\W_][\w-]*")
+# A run of characters without white space; one that holds `://` is a web
+# address, and a tag inside it is part of the address.
+_WORD: Final = re.compile(r"\S+")
 _TAG_DEFINITION: Final = re.compile(r"\|\s*(R-[A-Z0-9][A-Z0-9-]*)[\s|]")
 _SCHEME: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 _CELL_BREAK: Final = re.compile(r"(?<!\\)\|")
@@ -184,6 +190,15 @@ def _element_links(text: str) -> Iterator[tuple[int, str]]:
             if value[0] in "\"'":
                 value = value[1:-1]
             yield offset, value
+
+
+def _tags(text: str) -> Iterator[tuple[int, str]]:
+    # The reference tags in the text inside one pair of square brackets,
+    # each with its offset, leaving out those inside a web address.
+    for word in _WORD.finditer(text):
+        if "://" not in word.group():
+            for tag in _TAG.finditer(word.group()):
+                yield word.start() + tag.start(), tag.group()
 
 
 def _paragraphs(
@@ -357,13 +372,12 @@ def check_file(
                     )
                 )
         for group in _BRACKETS.finditer(prose):
-            for tag in _TAG.finditer(group.group(1)):
-                if tag.group() not in tags:
+            for offset, tag in _tags(group.group(1)):
+                if tag not in tags:
                     problems.append(
                         (
-                            _line(numbers, prose, group.start(1) + tag.start()),
-                            f"reference tag [{tag.group()}] is not in "
-                            f"{REFERENCES}",
+                            _line(numbers, prose, group.start(1) + offset),
+                            f"reference tag [{tag}] is not in {REFERENCES}",
                         )
                     )
     return sorted(problems)

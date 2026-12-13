@@ -264,8 +264,10 @@ block quotes, and write a link either inline or with a definition of its
 label in the same file. It reads the lines of a paragraph as one, so a
 group of tags, a reference-style link or an HTML element may be wrapped
 over several lines. A tag ends where its name ends, so `[R-DCO: section 1]`
-cites `R-DCO`, and an empty `href` or `src` is a link within the same page.
-The module `devtools/docscheck.py` lists what it does not see.
+cites `R-DCO`; tags joined by a slash are each checked, and a name inside
+a web address, a run of characters with `://` in it, is not a tag. An
+empty `href` or `src` is a link within the same page. The module
+`devtools/docscheck.py` lists what it does not see.
 
 zizmor runs with `--offline` everywhere. Left to itself it goes online
 whenever a GitHub token is in the environment, and would then run audits
