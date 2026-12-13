@@ -1970,6 +1970,10 @@ def test_replay_refuses_a_command_it_cannot_read(
             ],
             id="the assistant and a person",
         ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester <ada.bot@example.org>"],
+            id="an address that only ends in bot",
+        ),
     ],
 )
 def test_a_merge_with_a_persons_sign_off_passes(
@@ -2048,12 +2052,39 @@ def test_a_merge_with_a_persons_sign_off_passes(
             "Somebody <NoReply@GitHub.com>",
             id="GitHub's own address under another name",
         ),
+        pytest.param(
+            [
+                "Signed-off-by: dependabot "
+                "<49699333+dependabot[bot]@users.noreply.github.com>"
+            ],
+            "dependabot <49699333+dependabot[bot]@users.noreply.github.com>",
+            id="a bot's address under a person's name",
+        ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester <1+Some-App[Bot]@example.org>"],
+            "Ada Tester <1+Some-App[Bot]@example.org>",
+            id="a bot's address in another case",
+        ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester <ada@example.org extra>"],
+            "Ada Tester <ada@example.org extra>",
+            id="text after the address",
+        ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester <ada@example.org@example.net>"],
+            "Ada Tester <ada@example.org@example.net>",
+            id="two at signs",
+        ),
     ],
 )
 def test_a_merge_without_a_persons_sign_off_fails(
     trailers: Sequence[str], found: str
 ) -> None:
-    """A bot's or the assistant's sign-off is not a person's."""
+    """A bot's or the assistant's sign-off is not a person's.
+
+    Nor is one whose address is a bot's, whatever its name, or whose
+    address is not a whole address, from the first character to the last.
+    """
     merge = make("Merge pull request #1", trailers=trailers, parents=["a", "b"])
     assert commits.merge_signoff_problem(merge) == (
         '0123456789ab "Merge pull request #1": no Signed-off-by: trailer of a '
