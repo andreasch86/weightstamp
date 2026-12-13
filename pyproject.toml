@@ -1,0 +1,224 @@
+# Copyright 2026 The weightstamp Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Decisions behind this file: docs/decisions/0001-language-and-tooling.md
+# (tools), 0004-licensing-and-attribution-policy.md (licences) and
+# 0009-coverage-policy.md (coverage).
+
+[build-system]
+# The upper bound follows uv's versioning policy for its build backend.
+requires = ["uv_build>=0.13.15,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "weightstamp"
+# The one place the version is written.
+version = "0.1.0.dev0"
+description = "Pre-release reference implementation of quantum-resistant signing and verification for machine-learning model artefacts, designed as an extension of the OpenSSF model-signing library. Independent project; not for production use."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "The weightstamp Authors" }]
+keywords = [
+  "machine-learning",
+  "ml-dsa",
+  "model-signing",
+  "post-quantum",
+  "signing",
+  "supply-chain",
+]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Security :: Cryptography",
+  "Typing :: Typed",
+]
+# No runtime dependency yet. The cryptographic library and the upstream
+# library arrive only after their decision records (ADR 0002, ADR 0006).
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/andreasch86/weightstamp"
+Issues = "https://github.com/andreasch86/weightstamp/issues"
+
+[dependency-groups]
+# Development only; never distributed. Every pin is exact and uv.lock holds
+# the hashes. Licences were checked before each was added (ADR 0004).
+dev = [
+  "cyclonedx-bom==9.0.2",
+  "hypothesis==6.170.29",
+  "import-linter==2.17",
+  "mypy==2.4.1",
+  "pip-audit==2.10.1",
+  "pytest==9.2.0",
+  "pytest-cov==7.1.0",
+  "ruff==0.17.6",
+  "zizmor==1.33.1",
+]
+
+[tool.uv]
+# Only this uv series may read or write uv.lock; CI pins the same version.
+required-version = ">=0.13.15,<0.14"
+default-groups = ["dev"]
+# Seven-day cooldown for new releases, mirroring Dependabot's (ADR 0001).
+# The lockfile records the span, not a date, so it does not go stale.
+exclude-newer = "7 days"
+
+# --- Ruff ------------------------------------------------------------------
+# Follows the upstream library's settings where it has one (ADR 0001): 80
+# columns, Google docstrings, one import per line, no relative imports.
+
+[tool.ruff]
+line-length = 80
+src = ["src", "."]
+
+[tool.ruff.format]
+docstring-code-format = true
+line-ending = "lf"
+skip-magic-trailing-comma = true
+
+[tool.ruff.lint]
+# Upstream's selection (B, D, E, F, I, N, PLC, PLE, PT, SIM, UP, W) plus:
+# S, the security rules; TID, which enforces the ban on relative imports;
+# PGH and RUF100, so that every suppression is specific and still needed.
+select = [
+  "B",
+  "D",
+  "E",
+  "F",
+  "I",
+  "N",
+  "PGH",
+  "PLC",
+  "PLE",
+  "PT",
+  "RUF100",
+  "S",
+  "SIM",
+  "TID",
+  "UP",
+  "W",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest's assertions are plain `assert` statements.
+"tests/**" = ["S101"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.isort]
+force-single-line = true
+force-sort-within-sections = true
+known-first-party = ["devtools", "tests", "weightstamp"]
+lines-after-imports = 2
+single-line-exclusions = ["collections.abc", "typing"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+# --- mypy ------------------------------------------------------------------
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src/weightstamp", "devtools", "tests"]
+mypy_path = ["$MYPY_CONFIG_FILE_DIR/src", "$MYPY_CONFIG_FILE_DIR"]
+explicit_package_bases = true
+strict = true
+warn_unreachable = true
+# Every run is a full check. With the incremental cache, mypy 2.4.1 went on
+# reporting a module as missing after the module had been added (tried on
+# 2026-12-13: a run at a `test:` commit, then one at the commit that adds
+# the module), and test first is the order every change here is made in.
+incremental = false
+enable_error_code = [
+  "ignore-without-code",
+  "possibly-undefined",
+  "redundant-expr",
+  "truthy-bool",
+]
+
+# --- pytest ----------------------------------------------------------------
+
+[tool.pytest]
+minversion = "9.0"
+testpaths = ["tests"]
+# The repository root, so that tests can import the `devtools` package,
+# which is not installed.
+pythonpath = ["."]
+addopts = ["--import-mode=importlib", "--cov", "--cov-report=term-missing"]
+strict_config = true
+strict_markers = true
+strict_parametrization_ids = true
+strict_xfail = true
+filterwarnings = ["error"]
+
+# --- coverage (ADR 0009) ---------------------------------------------------
+# 100 % of lines and branches, and no exclusion of any kind. The two empty
+# lists below remove coverage.py's built-in defaults, so `# pragma: no
+# cover`, `# pragma: no branch`, bare `...` bodies and `if TYPE_CHECKING:`
+# blocks are all counted. There is no `omit` and no `exclude_also`. Any
+# exclusion needs a decision record of its own and the owner's ruling.
+#
+# Do not also empty `partial_branches_always`. With both partial lists
+# empty, coverage.py 7.18.0 builds an empty pattern, which matches every
+# line, and stops reporting partial branches altogether (tried on
+# 2026-12-13). Its default entries, constant conditions such as
+# `while True:`, changed no result in the same trial.
+# tests/unit/test_coverage_policy.py holds these two tables to this exact
+# content and checks that the pragmas really have no effect.
+
+[tool.coverage.run]
+branch = true
+source = ["src/weightstamp", "devtools"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+exclude_lines = []
+partial_branches = []
+
+# --- import-linter ---------------------------------------------------------
+# The contracts that are true today. ADR 0001 plans four families; they are
+# added as the packages they govern appear:
+#   (1) layers inside every bounded context - with the first context;
+#   (2) independence between bounded contexts - with the second context;
+#   (3) the command line and composition root above everything - with the
+#       command line;
+#   (4) import bans - today nothing may import `cryptography`,
+#       `model_signing`, `google` or `hashlib`; each ban narrows to "outside
+#       the one package allowed to" when that package is added
+#       (`weightstamp.crypto`, `weightstamp.upstream`, the Cloud KMS adapter).
+
+[tool.importlinter]
+root_packages = ["weightstamp"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "no-development-tools"
+name = "The package never imports the development tools"
+type = "forbidden"
+source_modules = ["weightstamp"]
+forbidden_modules = ["devtools"]
+
+[[tool.importlinter.contracts]]
+id = "no-cryptography-upstream-or-cloud-yet"
+name = "No cryptographic, upstream, cloud or hashing import yet"
+type = "forbidden"
+source_modules = ["weightstamp"]
+forbidden_modules = ["cryptography", "model_signing", "google", "hashlib"]
