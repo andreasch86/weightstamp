@@ -15,11 +15,47 @@
 """Fixtures shared by the unit tests of the package."""
 
 import pathlib
+import tomllib
 
 import pytest
+
+
+@pytest.fixture
+def notice() -> str:
+    """Returns the pre-release notice of hard rule 5.
+
+    The sentence is written out here, independently of the package, so that
+    a change to the package's copy fails the tests.
+    """
+    return (
+        "Pre-release reference implementation. Not independently audited. "
+        "Not for production use. Provided as is, without warranty."
+    )
 
 
 @pytest.fixture
 def repository_root() -> pathlib.Path:
     """Returns the root directory of the repository."""
     return pathlib.Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture
+def declared_version(repository_root: pathlib.Path) -> str:
+    """Returns the version written in ``pyproject.toml``."""
+    with (repository_root / "pyproject.toml").open("rb") as stream:
+        version = tomllib.load(stream)["project"]["version"]
+    assert isinstance(version, str)
+    return version
+
+
+@pytest.fixture(autouse=True)
+def _plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fixes the width and switches colour off, so that help text compares.
+
+    The command is also run in other processes; they inherit this
+    environment.
+    """
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.delenv("PYTHON_COLORS", raising=False)
