@@ -120,13 +120,14 @@ def test_other_files_and_untracked_files_are_not_read(repo: GitRepo) -> None:
     [
         pytest.param(f"un{WORD}", id="longer word, prefix"),
         pytest.param(f"{WORD}ness", id="longer word, suffix"),
-        pytest.param(f"is_{WORD}", id="identifier, prefix"),
-        pytest.param(f"{WORD}_by = 1", id="identifier, suffix"),
+        pytest.param(f"\u00e9{WORD}", id="letter outside ASCII before"),
+        pytest.param(f"is{WORD.title()}", id="camel case"),
+        pytest.param(f"2{WORD}", id="digit prefix"),
         pytest.param(f"{WORD}2", id="digit suffix"),
     ],
 )
 def test_only_whole_words_count(repo: GitRepo, text: str) -> None:
-    """A word inside a longer word or identifier is not a use."""
+    """A word run together with letters or digits is not a use."""
     assert check(repo, {"doc.md": text + "\n"}) == []
 
 
@@ -137,11 +138,19 @@ def test_only_whole_words_count(repo: GitRepo, text: str) -> None:
         pytest.param(f"{WORD}-by-nobody", id="hyphen after"),
         pytest.param(f'"{WORD}"', id="quoted"),
         pytest.param(f"*{WORD}*,", id="emphasised"),
+        pytest.param(f"_{WORD}_", id="emphasised with underscores"),
+        pytest.param(f"__{WORD}__", id="strong, with underscores"),
+        pytest.param(f"is_{WORD}", id="identifier, last part"),
+        pytest.param(f"{WORD}_by = 1", id="identifier, first part"),
         pytest.param(f"({WORD})", id="bracketed"),
     ],
 )
 def test_punctuation_does_not_hide_a_word(repo: GitRepo, text: str) -> None:
-    """A word joined by a hyphen, or wrapped in punctuation, is a use."""
+    """A word joined by a hyphen or an underscore, or wrapped, is a use.
+
+    An underscore is not a letter: Markdown reads ``_word_`` as emphasis,
+    and an identifier written with underscores says the word all the same.
+    """
     assert uses(check(repo, {"doc.md": text + "\n"})) == [f'doc.md:1: "{WORD}"']
 
 
@@ -311,6 +320,11 @@ def test_a_file_that_is_not_utf8_is_reported(repo: GitRepo) -> None:
             entry("a.md", f"*{WORD}*, {OTHER}"),
             ":1: the text must be the sentence or line fragment",
             id="bare words and punctuation",
+        ),
+        pytest.param(
+            entry("a.md", f"__{WORD}__ _{OTHER}_"),
+            ":1: the text must be the sentence or line fragment",
+            id="bare words and underscores",
         ),
         pytest.param(
             entry("a.md", "No such word here."),
