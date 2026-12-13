@@ -1,0 +1,83 @@
+# Copyright 2026 The weightstamp Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Work item
+description: A piece of work with acceptance criteria that a reviewer can check
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue describes one small piece of work, and it comes before
+        the pull request that does it (CONTRIBUTING.md). The milestones and
+        the backlog are in `docs/plan.md`, section 10.
+
+        The form cannot set labels. The project owner adds the
+        `workstream: …` and `priority: …` labels when the issue is accepted.
+  - type: textarea
+    id: what-and-why
+    attributes:
+      label: What and why
+      description: What should exist when this is done, and what it is for.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: >-
+        One line for each thing a reviewer can check: a test that passes, a
+        command and its output, a document that says something specific.
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: dropdown
+    id: workstream
+    attributes:
+      label: Workstream
+      options:
+        - Build
+        - Assurance
+        - Upstream
+        - Outreach
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: P0 blocks the milestone; P2 can move to a later one.
+      options:
+        - P0
+        - P1
+        - P2
+    validations:
+      required: true
+  - type: input
+    id: decision-record
+    attributes:
+      label: Decision record
+      description: >-
+        The decision record that governs this work, if it needs one. A
+        decision record is written and accepted before the code.
+      placeholder: "ADR 0006, or: none needed"
+    validations:
+      required: false
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What this issue deliberately leaves to another one.
+    validations:
+      required: false
