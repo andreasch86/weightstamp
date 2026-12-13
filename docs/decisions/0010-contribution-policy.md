@@ -128,7 +128,8 @@ the whole message.
   `revert`.
 * **Test first.** A `feat` or `fix` commit that changes a file under `src/`
   or `devtools/` comes directly after a `test` commit, and the tests of
-  that `test` commit fail at it and pass at the next.
+  that `test` commit fail at it and pass at the next, with nothing under
+  `tests/` and none of pytest's settings changed in between.
 * **A decision record before the code it governs.**
 
 `CONTRIBUTING.md` says the same for contributors, with the commands.
@@ -179,22 +180,38 @@ this is a stopgap that reaches only the owner.
   ending in `[bot]`, and so avoid the sign-off rule. Nothing in Git
   prevents it. The control is the owner's review of every pull request: a
   commit from anyone else that claims either identity is refused.
-* Bad: the check on `main` asks for the sign-off of *a* person: a name and
-  an e-mail address that are not those of an automated account, of the
-  assistant or of GitHub itself. It does not know who the owner is, and it
-  does not compare the sign-off with the merge commit's author. That only
-  the owner can merge is a repository setting, not something the check
-  verifies.
+* Bad: the check on `main` asks for the sign-off of *a* person, as far as
+  a tool can tell one: a name that does not end in `[bot]`, and an address
+  with text on both sides of a single at sign and no white space that is
+  not GitHub's `noreply@github.com`, not the assistant's and not a bot's,
+  whose part before the at sign ends in `[bot]`. Nothing more is asked of
+  the address. The check does not know who the owner is, and it does not
+  compare the sign-off with the merge commit's author. That only the owner
+  can merge is a repository setting, not something the check verifies.
 * Bad: **a merge commit inside a pull request is held to none of the
   rules.** It is skipped whole, so a change that such a commit makes
   itself, beyond the merge, has no conventional subject, no test before it
   and no sign-off asked of it. The check names every merge commit it
   skipped; looking at what one changes is left to the owner's review.
 * Bad: the replay judges red and green by the exit status of the test
-  command. It refuses a test commit in which no test ran, and a code commit
-  that rewrites its own test, but it cannot tell a failed test from a test
-  runner that failed for another reason; the output of each run is kept in
-  the job's log for a reader to judge.
+  command. It refuses a test commit at which pytest passed, collected no
+  test (exit status 5) or ended with any other status but 1, 2 or 4. It
+  accepts a collection or start-up error (status 2 or 4) as red, so it
+  cannot tell a failed test from a test runner that failed for another
+  reason; the output of each run is kept in the job's log for a reader to
+  judge.
+* Bad: **the replay is evidence for the reviewer, not proof.** It refuses
+  a code commit that changes its own test, and more widely any pair in
+  which, between the `test` commit and the code commit, something that
+  decides how the tests run changed besides the code: anything under
+  `tests/`, a `conftest.py` at any depth, a `pytest.ini`, `.pytest.ini`,
+  `pytest.toml` or `.pytest.toml`, or the `[tool.pytest]` or
+  `[tool.pytest.ini_options]` tables of `pyproject.toml`. Those tables are
+  compared as parsed TOML, so code commits may change the rest of that
+  file. A side branch merged between the two commits counts as well, and
+  nothing is run for such a pair. But code under `src/` or `devtools/` can
+  still make a test pass dishonestly, for one by recognising what the test
+  feeds it.
 * Bad: that the owner's sign-off on a merge covers the assistant's commits
   is this project's own construction. The certificate was written in 2004
   and 2006 and does not mention AI tools; what the owner's declaration
@@ -227,7 +244,9 @@ this is a stopgap that reaches only the owner.
   matching sign-off fails; the assistant's commit fails without
   `Assisted-by:`, with an `Assisted-by:` that names nothing, and with a
   sign-off anywhere in its message; an automated account's commit is
-  exempt; a merge without a person's sign-off fails.
+  exempt; a merge without a person's sign-off fails; and the replay
+  refuses a pair whose tests, `conftest.py` files or pytest settings
+  changed between its two commits.
 * The repository settings in section 4 are applied by the owner and listed
   in the pull request that brings this record. No tool in the repository
   checks them.

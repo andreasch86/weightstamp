@@ -68,7 +68,11 @@ Assisted-by: Name of the tool (its maker)
 The trailer discloses; it does not replace your sign-off. You answer for
 everything in a commit you sign, whoever or whatever drafted it. An AI
 assistant never adds a `Signed-off-by:` line, as a trailer or anywhere else
-in a commit message: a sign-off is a person's own declaration.
+in a commit message: a sign-off is a person's own declaration. The build
+counts every line that begins with `Signed-off-by:`, in any case and
+however far indented, so in a commit made in the owner's AI assistant
+sessions no line of the message may begin with those words, not even in
+prose or in an example; wrap the line another way.
 
 The build tells three kinds of commit apart, by author:
 
@@ -96,10 +100,21 @@ of the `test:` commit must fail at that commit and pass at the next. A
 commit that changes only configuration or documents needs no test commit.
 
 Two things make a pair show nothing, and fail the replay. The `test:`
-commit has to hold a test that runs and fails: a file with no test in it
-does not count. And the code commit must leave the test files of its
-`test:` commit alone: the code has to pass the tests as they were
-committed. If a test needs changing, change it in a new `test:` commit.
+commit has to hold a test that fails, or that pytest cannot yet import; a
+file with no test in it does not count. And between the `test:` commit and
+the code commit nothing may change, apart from the code, that decides how
+the tests run: nothing under `tests/`, no `conftest.py` anywhere, no
+`pytest.ini`, `.pytest.ini`, `pytest.toml` or `.pytest.toml`, and not the
+`[tool.pytest]` or `[tool.pytest.ini_options]` tables of `pyproject.toml`;
+the rest of that file may change. That holds for a side branch merged in
+between as well. The code has to pass the tests as they were committed,
+under the same settings; for a pair that changes any of these the replay
+runs nothing and names what changed. If a test needs changing, change it
+in a new `test:` commit.
+
+The replay is evidence for the reviewer, not proof. It counts a test that
+pytest cannot import as failing, whatever the reason, and code under
+`src/` or `devtools/` can still make a test pass dishonestly.
 
 Coverage is 100 % of lines and branches, with no exclusions of any kind:
 `# pragma: no cover` has no effect, and there is no list of omitted files
