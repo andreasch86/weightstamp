@@ -21,6 +21,7 @@
 #   comment; each hash was checked against its tag with `git ls-remote`;
 # * uv itself is pinned by version and by the SHA-256 of its release
 #   archive, and no archive is accepted without one (`require-checksums`);
+#   so is the Go release that builds gitleaks in the `secrets` job;
 # * the token is read-only, no secret is used, and nothing a contributor
 #   controls is written into a script: such values pass through `env`;
 # * every command is the one CONTRIBUTING.md gives for running the gate
@@ -410,16 +411,41 @@ jobs:
           ref: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v8.30.1
           path: gitleaks
           persist-credentials: false
-      - name: Install the Go release that gitleaks asks for
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: gitleaks/go.mod
-          cache: false
+      # Go itself is downloaded from go.dev and checked against the SHA-256
+      # written below before anything in the archive runs, as uv is:
+      # actions/setup-go, read at v7.1.0, checks no checksum of the archive
+      # it downloads. Go 1.27.5 was the newest release on 2026-12-13, and
+      # gitleaks's go.mod asks for 1.24.11 or later. The value is the one
+      # go.dev's list of releases gives for go1.27.5.linux-amd64.tar.gz,
+      # and the archive downloaded that day hashed to the same. Dependabot
+      # does not see this pin; the version and the checksum are moved by
+      # hand, together.
+      - name: Install Go, checked against its SHA-256
+        env:
+          GO_VERSION: "1.27.5"
+          SHA256_GO_LINUX_AMD64: "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+        run: |
+          set -euo pipefail
+          archive="go${GO_VERSION}.linux-amd64.tar.gz"
+          mkdir "${RUNNER_TEMP}/go-release"
+          cd "${RUNNER_TEMP}/go-release"
+          curl --fail --silent --show-error --location --proto '=https' \
+            --output "${archive}" "https://go.dev/dl/${archive}"
+          echo "${SHA256_GO_LINUX_AMD64}  ${archive}" | sha256sum --check --strict
+          tar --extract --gzip --file "${archive}"
+          echo "${RUNNER_TEMP}/go-release/go/bin" >> "${GITHUB_PATH}"
+      # GOTOOLCHAIN=local: the go command builds with the release installed
+      # above and never fetches another one.
       - name: Build gitleaks
         working-directory: gitleaks
         env:
           GOFLAGS: -mod=readonly
-        run: go build -o "${RUNNER_TEMP}/gitleaks" .
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          test "$(command -v go)" = "${RUNNER_TEMP}/go-release/go/bin/go"
+          go version
+          go build -o "${RUNNER_TEMP}/gitleaks" .
       - name: Scan the history of this branch for secrets
         working-directory: weightstamp
         run: >-
