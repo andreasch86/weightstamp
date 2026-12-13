@@ -14,6 +14,17 @@
 
 """weightstamp: signing and verification of machine-learning model artefacts.
 
-Pre-release scaffold. The package is empty: there is no signing or
-verification code yet.
+Pre-release scaffold. The package holds its version, the pre-release notice
+and a command line that shows both. There is no signing or verification code
+yet.
 """
+
+from importlib import metadata
+from typing import Final
+
+
+__all__ = ["__version__"]
+
+# The version is written once, in pyproject.toml, and read back from the
+# metadata of the installed distribution.
+__version__: Final = metadata.version("weightstamp")

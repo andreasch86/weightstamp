@@ -23,7 +23,9 @@ build-backend = "uv_build"
 
 [project]
 name = "weightstamp"
-# The one place the version is written.
+# The one place the version is written. The package reads it back from its
+# installed metadata (src/weightstamp/__init__.py); a unit test compares the
+# two.
 version = "0.1.0.dev0"
 description = "Pre-release reference implementation of quantum-resistant signing and verification for machine-learning model artefacts, designed as an extension of the OpenSSF model-signing library. Independent project; not for production use."
 readme = "README.md"
@@ -55,6 +57,9 @@ dependencies = []
 [project.urls]
 Repository = "https://github.com/andreasch86/weightstamp"
 Issues = "https://github.com/andreasch86/weightstamp/issues"
+
+[project.scripts]
+weightstamp = "weightstamp.cli.main:main"
 
 [dependency-groups]
 # Development only; never distributed. Every pin is exact and uv.lock holds
@@ -198,8 +203,9 @@ partial_branches = []
 # added as the packages they govern appear:
 #   (1) layers inside every bounded context - with the first context;
 #   (2) independence between bounded contexts - with the second context;
-#   (3) the command line and composition root above everything - with the
-#       command line;
+#   (3) the command line and composition root above everything - the first
+#       contract below is its form while the package holds only the command
+#       line and the notice;
 #   (4) import bans - today nothing may import `cryptography`,
 #       `model_signing`, `google` or `hashlib`; each ban narrows to "outside
 #       the one package allowed to" when that package is added
@@ -208,6 +214,14 @@ partial_branches = []
 [tool.importlinter]
 root_packages = ["weightstamp"]
 include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "command-line-on-top"
+name = "The command line is the top layer and nothing below imports it"
+type = "layers"
+containers = ["weightstamp"]
+layers = ["__main__", "cli", "_notice"]
+exhaustive = true
 
 [[tool.importlinter.contracts]]
 id = "no-development-tools"
