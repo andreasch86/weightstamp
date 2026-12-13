@@ -18,9 +18,9 @@
 cff-version: 1.2.0
 message: >-
   If you refer to this software, please cite it using the metadata in this
-  file. Please also cite the OpenSSF model-signing library, which it
-  extends, and the OpenSSF Model Signing specification, which it follows;
-  both are listed under "references".
+  file. Please also cite the OpenSSF model-signing library, which it is
+  designed to extend, and the OpenSSF Model Signing specification, which it
+  is designed to align with; both are listed under "references".
 type: software
 title: weightstamp
 abstract: >-
@@ -50,8 +50,9 @@ references:
     repository-code: "https://github.com/sigstore/model-transparency"
     url: "https://pypi.org/project/model-signing/"
     notes: >-
-      The library this project extends. Its hashing, manifest and signed
-      statement are reused.
+      The library this project is designed to extend. It is planned to
+      reuse its hashing, manifest and signed statement; this version does
+      not yet do so.
   - type: standard
     title: OpenSSF Model Signing (OMS) specification
     authors:
@@ -61,7 +62,7 @@ references:
     url: "https://github.com/ossf/model-signing-spec"
     notes: >-
       The specification of the signature format that the library
-      implements and that this project follows.
+      implements. This project is designed to align with it.
   - type: software
     title: "protobuf-specs: Sigstore's bundle formats"
     authors:
