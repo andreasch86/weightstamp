@@ -38,7 +38,17 @@ or ``fix`` commit on code that has no ``test`` commit directly before it, or
 whose ``test`` commit adds or changes no test file under ``tests/``, cannot
 show that evidence and fails the replay as well. So does a code commit that
 itself changes or removes one of those test files: the code has to pass the
-tests as they were committed. Each run happens in a
+tests as they were committed.
+
+Red is a failed test run, told by the exit statuses pytest uses: 1, tests
+ran and failed; 2, collection stopped, which is what importing a module that
+does not exist yet does; 4, pytest could not start, which is what the same
+import does from a ``conftest.py``. Any other status at the test commit - 5,
+for one, when no test was collected - is not evidence and fails the replay.
+The statuses cannot tell a failed test from a test runner that failed for
+another reason, such as an environment that could not be installed; the
+output of each run goes to standard error so that a reader can. Green is
+exit status 0. Each run happens in a
 temporary ``git worktree``, which is removed afterwards; the test command is
 a parameter, to which the test files are appended.
 Its default runs pytest from the locked environment with ``--no-cov``: the
@@ -94,8 +104,14 @@ BOT_SUFFIX: Final = "[bot]"
 
 DEFAULT_COMMAND: Final = "uv run --locked pytest -q --no-cov"
 
+# The exit statuses of the test command that mean a failed test run.
+RED_STATUSES: Final = (1, 2, 4)
+
 _SUBJECT: Final = re.compile(r"(?P<type>[a-z]+)(?:\([^()\s][^()]*\))?!?: \S.*")
 _IDENTITY: Final = re.compile(r"(?P<name>.*?)\s*<(?P<email>[^<>]*)>")
+_RED_STATUSES_IN_WORDS: Final = (
+    ", ".join(map(str, RED_STATUSES[:-1])) + f" or {RED_STATUSES[-1]}"
+)
 _FORMAT: Final = "%H%x00%P%x00%an%x00%ae%x00%s%x00%(trailers:only,unfold)"
 
 
@@ -421,9 +437,14 @@ def _replay_pair(
     )
     if red == 0:
         seen += "; the tests already pass at the test commit"
+    elif red not in RED_STATUSES:
+        seen += (
+            f"; exit status {red} at the test commit is not a failed test "
+            f"run (red is exit status {_RED_STATUSES_IN_WORDS})"
+        )
     if green != 0:
         seen += "; the tests do not pass at this commit"
-    return red != 0 and green == 0, seen
+    return red in RED_STATUSES and green == 0, seen
 
 
 def replay(
@@ -567,8 +588,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=DEFAULT_COMMAND,
         metavar="COMMAND",
         help=(
-            "the test command, to which the test files are appended "
-            f"(default: {DEFAULT_COMMAND})"
+            "the test command, to which the test files are appended; it "
+            f"must exit with status {_RED_STATUSES_IN_WORDS} when a test "
+            f"fails and 0 when all pass (default: {DEFAULT_COMMAND})"
         ),
     )
     merge_parser.add_argument(
