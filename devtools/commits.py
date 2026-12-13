@@ -81,6 +81,13 @@ does not pass it on, can outlive the replay, running in a worktree that no
 longer exists. A stop in the instant Git takes to write a registration can
 still leave part of one behind.
 
+While Git removes the worktree, a request to stop, Ctrl-C included, waits:
+the removal finishes, and then the request takes effect as it would have.
+That holds for a request made to the replay's own process. Ctrl-C at a
+terminal, or a signal sent to the whole process group, reaches Git's
+process as well and can stop it part-way, which can leave a registration
+behind that ``git worktree list`` shows as prunable.
+
 A signal the process was started with ignored stays ignored: a replay run
 under ``nohup`` is not stopped by a hangup. Afterwards each signal has the
 handler it had before, the caller's own included. A process that is killed
@@ -180,6 +187,10 @@ STOP_SIGNALS: Final = tuple(
     for name in ("SIGTERM", "SIGHUP")
     if name in signal.Signals.__members__
 )
+
+# The requests to stop that wait while the worktree is removed: the stop
+# signals, and SIGINT, which Ctrl-C sends.
+_PUT_OFF_SIGNALS: Final = (*STOP_SIGNALS, signal.SIGINT)
 
 _SUBJECT: Final = re.compile(r"(?P<type>[a-z]+)(?:\([^()\s][^()]*\))?!?: \S.*")
 _IDENTITY: Final = re.compile(r"(?P<name>.*?)\s*<(?P<email>[^<>]*)>")
@@ -517,6 +528,32 @@ def _stoppable() -> Iterator[None]:
             signal.signal(signum, handler or signal.SIG_DFL)
 
 
+@contextlib.contextmanager
+def _put_off() -> Iterator[None]:
+    # While this is open, a request to stop is only noted. Afterwards each
+    # signal has the handler it had before, and the first request noted is
+    # raised again, so that it takes effect then as it would have: the exit
+    # of `_stoppable`, KeyboardInterrupt for Ctrl-C, nothing for a signal
+    # that is ignored.
+    noted: list[int] = []
+
+    def note(signum: int, frame: types.FrameType | None) -> None:
+        noted.append(signum)
+
+    previous = {
+        signum: signal.signal(signum, note) for signum in _PUT_OFF_SIGNALS
+    }
+    try:
+        yield
+    finally:
+        for signum, handler in previous.items():
+            # `None` stands for a handler that was not set from Python and
+            # cannot be put back; the default takes its place.
+            signal.signal(signum, handler or signal.SIG_DFL)
+        if noted:
+            signal.raise_signal(noted[0])
+
+
 def _end(process: subprocess.Popen[str]) -> None:
     # Asks the test command to end, waits GRACE_SECONDS for it, and then
     # kills it, which does nothing to a process that has ended. A second
@@ -571,7 +608,8 @@ def _run_at(root: pathlib.Path, revision: str, command: Sequence[str]) -> int:
     # Runs `command` in a temporary worktree at `revision`, passes its
     # output on to standard error and returns its exit status. The cleanup
     # is entered before Git adds the worktree, so that a request to stop
-    # while it does so is cleaned up after as well.
+    # while it does so is cleaned up after as well; a request to stop while
+    # Git removes it waits until Git has done so.
     with (
         _stoppable(),
         tempfile.TemporaryDirectory(prefix="weightstamp-replay-") as scratch,
@@ -581,7 +619,8 @@ def _run_at(root: pathlib.Path, revision: str, command: Sequence[str]) -> int:
             _git.run(["worktree", "add", "--detach", str(tree), revision], root)
             status, output = _run_command(command, tree)
         finally:
-            _remove_worktree(root, tree)
+            with _put_off():
+                _remove_worktree(root, tree)
     sys.stderr.write(
         f"--- {shlex.join(command)} at {revision[:12]}: exit status "
         f"{status}\n{output}"
