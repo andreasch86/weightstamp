@@ -200,15 +200,18 @@ can promise. The words "certified", "compliant", "compliance", "validated",
 "military-grade" fail the build wherever they appear, unless the sentence is
 a disclaimer listed word for word in `wording-allow.toml`. That holds for a
 word between underscores, in prose or in an identifier, and for a word with
-a character inside it that shows nothing, such as a soft hyphen or a
-zero-width space. It holds for the three hyphenated words written with a
-space, an underscore, another dash, one line break or no hyphen at all,
-though not with a blank line between the halves. So honest phrases fail
-too: "a future proof of the bound" is read as the claim, and must be
-reworded, for example as "a later proof of the bound". The allow-list is
-not for such phrases. For a standard, write "designed to align with"; for
-another project, "compatible with". Nothing may suggest that the upstream
-projects have reviewed or endorsed this one.
+a character inside it that shows nothing, such as a soft hyphen, a
+zero-width space or a mark of text direction: every character that Unicode
+calls default-ignorable is left out before the words are sought. A
+character reference such as `&shy;` is read as written, not decoded. It
+holds for the three hyphenated words written with a space, an underscore,
+another dash, one line break or no hyphen at all, though not with a blank
+line between the halves. So honest phrases fail too: "a future proof of
+the bound" is read as the claim, and must be reworded, for example as "a
+later proof of the bound". The allow-list is not for such phrases. For a
+standard, write "designed to align with"; for another project, "compatible
+with". Nothing may suggest that the upstream projects have reviewed or
+endorsed this one.
 
 ## Running the gates locally
 

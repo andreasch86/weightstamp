@@ -28,11 +28,16 @@ in different paragraphs. An honest phrase in which the two halves happen to
 stand side by side, the second as a noun of its own, is read as the word
 all the same, and has to be reworded.
 
-Characters that show nothing - the soft hyphen, the zero-width space,
-non-joiner and joiner, the word joiner and the zero-width no-break space -
-are removed before matching, from the files and from the allow-list alike,
-so none of them can hide a word. A message quotes the word as a reader sees
-it, and gives the line it starts on.
+Characters that show nothing - every character Unicode calls
+default-ignorable, among them the soft hyphen, the zero-width space,
+non-joiner and joiner, the word joiner, the zero-width no-break space, the
+marks and controls of text direction and the variation selectors - are
+removed before matching, from the files and from the allow-list alike, so
+none of them can hide a word. A message quotes the word as a reader sees
+it, and gives the line it starts on. A character reference that Markdown
+turns into one of them, such as ``&shy;``, is not decoded: the file is
+read as it is written, where the reference stands in plain sight, not as
+a Markdown viewer shows it.
 
 A use is excused only if ``wording-allow.toml`` lists it: the path (or a
 glob pattern over paths) and the exact sentence or line fragment around the
@@ -93,14 +98,38 @@ ALLOW_FILE: Final = "wording-allow.toml"
 # A letter or a digit in any script, but not the underscore.
 _LETTER: Final = r"[^\W_]"
 
-# Characters that show nothing where they stand: the soft hyphen, the
-# zero-width space, non-joiner and joiner, the word joiner and the
-# zero-width no-break space (a byte-order mark at the start of a file).
-# They are removed from the files and from the allow-list's fragments
-# before anything is matched. None of them is a line break, so the line
-# numbers stay as they were.
+# Characters that show nothing where they stand: those with Unicode's
+# property Default_Ignorable_Code_Point, which a program shows nothing for
+# unless it supports them, as DerivedCoreProperties.txt of Unicode 15.0
+# lists them. Among them are the soft hyphen, the zero-width characters,
+# the marks and controls of text direction, the word joiner and the
+# invisible operators, the variation selectors, the Hangul fillers, the
+# zero-width no-break space (a byte-order mark at the start of a file), the
+# tag characters, and code points kept for more of the kind. They are
+# removed from the files and from the allow-list's fragments before
+# anything is matched. None of them is a line break, so the line numbers
+# stay as they were.
+_IGNORABLE: Final = (
+    (0x00AD, 0x00AD),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x115F, 0x1160),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x3164, 0x3164),
+    (0xFE00, 0xFE0F),
+    (0xFEFF, 0xFEFF),
+    (0xFFA0, 0xFFA0),
+    (0xFFF0, 0xFFF8),
+    (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+)
 _INVISIBLE: Final = dict.fromkeys(
-    map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff")
+    code for first, last in _IGNORABLE for code in range(first, last + 1)
 )
 
 # What may stand where a forbidden word has its hyphen: the hyphen-minus,
