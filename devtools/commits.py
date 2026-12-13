@@ -62,23 +62,37 @@ for one, when no test was collected - is not evidence and fails the replay.
 The statuses cannot tell a failed test from a test runner that failed for
 another reason, such as an environment that could not be installed; the
 output of each run goes to standard error so that a reader can. Green is
-exit status 0. Each run happens in a
-temporary ``git worktree``, which is removed afterwards; the test command is
-a parameter, to which the test files are appended. While a worktree exists,
-a signal that asks the process to stop - SIGTERM, and SIGHUP where there is
-one - is turned into an exit, so that the worktree is removed on the way
-out as it is after Ctrl-C. A signal the process was started with ignored
-stays ignored: a replay run under ``nohup`` is not stopped by a hangup.
-Afterwards each signal has the handler it had before, the caller's own
-included. A process that is killed outright leaves its
-worktree behind; ``git worktree list`` shows it and ``git worktree remove
---force`` removes it. The test command has no time limit of its own: the CI
-job that runs the replay has one.
-Its default runs pytest from the locked environment with ``--no-cov``: the
-project's pytest settings measure coverage and fail below 100 %, which a
-run of a few test files can never reach, so without that flag no pair could
-turn green. Coverage is the business of the full test run, not of the
-replay.
+exit status 0.
+
+Each run happens in a temporary ``git worktree``, which is removed
+afterwards; the test command is a parameter, to which the test files are
+appended. From just before Git adds the worktree, a signal that asks the
+process to stop - SIGTERM, and SIGHUP where there is one - is turned into
+an exit, as Ctrl-C already is, so that the worktree is removed on the way
+out: removed even while Git still holds it locked, as it does while it adds
+it, and left alone if Git had not registered it yet. ``git worktree
+prune`` is not used, as it would touch registrations that are not the
+replay's. If the test command is running at that moment, it is asked to
+end (on Windows it is ended at once), given ``GRACE_SECONDS`` seconds to do
+so, and then killed. That reaches the command's own process only. With the
+default command that is uv, which passes the request on to the pytest it
+started; a process further down that ignores the request, or whose parent
+does not pass it on, can outlive the replay, running in a worktree that no
+longer exists. A stop in the instant Git takes to write a registration can
+still leave part of one behind.
+
+A signal the process was started with ignored stays ignored: a replay run
+under ``nohup`` is not stopped by a hangup. Afterwards each signal has the
+handler it had before, the caller's own included. A process that is killed
+outright leaves its worktree behind; ``git worktree list`` shows it and
+``git worktree remove --force --force`` removes it, locked or not.
+
+The test command has no time limit of its own: the CI job that runs the
+replay has one. Its default runs pytest from the locked environment with
+``--no-cov``: the project's pytest settings measure coverage and fail below
+100 %, which a run of a few test files can never reach, so without that flag
+no pair could turn green. Coverage is the business of the full test run, not
+of the replay.
 
 ``merge-signoff --commit C`` fails unless ``C`` carries a ``Signed-off-by:``
 trailer of a person: a name and an e-mail address, not those of an
@@ -148,6 +162,10 @@ DEFAULT_COMMAND: Final = "uv run --locked pytest -q --no-cov"
 
 # The exit statuses of the test command that mean a failed test run.
 RED_STATUSES: Final = (1, 2, 4)
+
+# How long a test command that has been asked to end may take before it is
+# killed.
+GRACE_SECONDS: Final = 5
 
 # The signals that ask a process to stop and that Python, left alone, obeys
 # without unwinding. SIGHUP does not exist on Windows.
@@ -490,38 +508,76 @@ def _stoppable() -> Iterator[None]:
             signal.signal(signum, handler or signal.SIG_DFL)
 
 
+def _end(process: subprocess.Popen[str]) -> None:
+    # Asks the test command to end, waits GRACE_SECONDS for it, and then
+    # kills it, which does nothing to a process that has ended. A second
+    # request to stop during the wait does not skip the kill.
+    process.terminate()
+    try:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=GRACE_SECONDS)
+    finally:
+        process.kill()
+
+
+def _run_command(command: Sequence[str], cwd: pathlib.Path) -> tuple[int, str]:
+    # Runs the test command in `cwd`; returns its exit status and output.
+    try:
+        # The command is this gate's own parameter, given by whoever runs
+        # it, and is run as a list, without a shell.
+        process = subprocess.Popen(  # noqa: S603
+            command,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except OSError as error:
+        raise ReplayError(
+            f"cannot run {shlex.join(command)}: {error}"
+        ) from error
+    with process:
+        try:
+            output, _ = process.communicate()
+        except BaseException:
+            # A request to stop, or Ctrl-C: the command must not outlive
+            # the worktree it runs in.
+            _end(process)
+            raise
+    return process.returncode, output
+
+
+def _remove_worktree(root: pathlib.Path, tree: pathlib.Path) -> None:
+    # Removes the temporary worktree, also while it is locked, as Git keeps
+    # it while adding it; a tree Git had not registered yet is let go.
+    try:
+        _git.run(["worktree", "remove", "--force", "--force", str(tree)], root)
+    except _git.GitError as error:
+        if "is not a working tree" not in str(error):
+            raise
+
+
 def _run_at(root: pathlib.Path, revision: str, command: Sequence[str]) -> int:
     # Runs `command` in a temporary worktree at `revision`, passes its
-    # output on to standard error and returns its exit status.
+    # output on to standard error and returns its exit status. The cleanup
+    # is entered before Git adds the worktree, so that a request to stop
+    # while it does so is cleaned up after as well.
     with (
         _stoppable(),
         tempfile.TemporaryDirectory(prefix="weightstamp-replay-") as scratch,
     ):
         tree = pathlib.Path(scratch) / "tree"
-        _git.run(["worktree", "add", "--detach", str(tree), revision], root)
         try:
-            # The command is this gate's own parameter, given by whoever
-            # runs it, and is run as a list, without a shell.
-            result = subprocess.run(  # noqa: S603
-                command,
-                cwd=tree,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                check=False,
-                encoding="utf-8",
-                errors="replace",
-            )
-        except OSError as error:
-            raise ReplayError(
-                f"cannot run {shlex.join(command)}: {error}"
-            ) from error
+            _git.run(["worktree", "add", "--detach", str(tree), revision], root)
+            status, output = _run_command(command, tree)
         finally:
-            _git.run(["worktree", "remove", "--force", str(tree)], root)
+            _remove_worktree(root, tree)
     sys.stderr.write(
         f"--- {shlex.join(command)} at {revision[:12]}: exit status "
-        f"{result.returncode}\n{result.stdout}"
+        f"{status}\n{output}"
     )
-    return result.returncode
+    return status
 
 
 def _pytest_settings(root: pathlib.Path, revision: str) -> object:
