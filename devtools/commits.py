@@ -15,7 +15,10 @@
 """Commit gates (ADR 0010).
 
 ``check --base B --head H`` looks at the commits in ``B..H``, oldest first,
-leaving merge commits out, and fails unless:
+leaving merge commits out, and fails unless the three rules below hold. A
+merge commit is held to none of them, not even for a change it makes
+itself, beyond the merge: that is left to review, and the check names every
+merge commit it left out so that a passing run does not hide one. The rules:
 
 * every subject is a Conventional Commit, ``<type>[(scope)][!]: <text>``,
   with one of the types in ``TYPES``;
@@ -558,14 +561,22 @@ def _run(
     span = f"{arguments.base}..{arguments.head}"
     if arguments.command == "check":
         problems = check(commits)
+        skipped = [
+            f"commits: not checked: {commit.label}: a merge commit; what it "
+            "changes itself is held to none of these rules"
+            for commit in commits
+            if commit.is_merge
+        ]
         if problems:
             summary = f"commits: {len(problems)} problem(s) in {span}"
-            return [*problems, summary], False
-        count = sum(1 for commit in commits if not commit.is_merge)
-        return [
-            f"commits: {count} commit(s) in {span} follow the subject, "
-            "order and sign-off rules"
-        ], True
+            return [*problems, *skipped, summary], False
+        summary = (
+            f"commits: {len(commits) - len(skipped)} commit(s) in {span} "
+            "follow the subject, order and sign-off rules"
+        )
+        if skipped:
+            summary += f"; {len(skipped)} merge commit(s) not checked"
+        return [*skipped, summary], True
     if not arguments.test_command:
         parser.error("--command must not be empty")
     lines, passed = replay(arguments.root, commits, arguments.test_command)
