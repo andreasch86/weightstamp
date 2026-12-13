@@ -33,9 +33,11 @@ collected, when pytest has read its settings from anywhere else. That
 holds with ``--no-cov`` as well, which the replay of test commits uses:
 the check is on the file pytest read, not on whether coverage is measured.
 It cannot catch a settings file that also keeps this file from being
-loaded, for example by moving pytest's ``--confcutdir``; the test of the
-coverage policy that lists the files which must not exist is the second
-line, and review the third.
+loaded, for example by moving pytest's ``--confcutdir`` below ``tests/``.
+The tests of the coverage policy that list the files which must not
+exist and hold the options in force are a second line, but the same file
+can keep them from running, by narrowing ``testpaths`` or with ``-k`` or
+``--deselect``; review is what catches such a file (ADR 0009).
 """
 
 import os
@@ -71,8 +73,10 @@ def pytest_configure(config: pytest.Config) -> None:
     """Stops the run unless pytest read the repository's ``pyproject.toml``.
 
     The directory is compared after resolving links, the file name as it
-    is, so that a link named ``pytest.ini`` that points at
-    ``pyproject.toml`` is refused as well.
+    is, so that a ``pytest.toml`` or ``.pytest.toml`` that links to
+    ``pyproject.toml`` is refused as well. Such a link named
+    ``pytest.ini`` or ``.pytest.ini`` is refused before this runs, by
+    pytest's own parser: ``pyproject.toml`` is not INI.
     """
     read = config.inipath
     if read is None or read.parent.resolve() / read.name != _SETTINGS_FILE:

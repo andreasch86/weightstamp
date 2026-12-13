@@ -137,8 +137,10 @@ which is why this record is accepted without a ruling.
   pytest has read its settings from a file other than the repository's
   `pyproject.toml`. It looks at the file pytest read, not at whether
   coverage is measured, so the replay's runs with `--no-cov` are not
-  affected. A test runs pytest with each of the four files and expects
-  the stop.
+  affected. One test runs pytest with each of the four files named on
+  the command line, another with each placed beside a copy of
+  `pyproject.toml`, and both expect the stop; a third holds that a
+  `pytest.toml` that links to `pyproject.toml` is stopped as well.
 * Not checked by the build: the command in the workflow. The `test` job
   runs plain `pytest`; with nothing added to it, pytest either takes the
   options above from `pyproject.toml` or stops, save for the case in the
@@ -146,11 +148,15 @@ which is why this record is accepted without a ruling.
   `PYTEST_ADDOPTS`, is caught by review, not by the build.
 * Not checked by the build either: a stray settings file that also keeps
   `tests/conftest.py` from being loaded, for example by moving pytest's
-  `--confcutdir` below `tests/`, and that narrows the tests collected so
-  that `test_coverage_policy.py` is not among them. Such a file passes
-  every gate with coverage off. It is a new file at the root of the
-  repository, plain to see in the pull request, and review is what
-  catches it.
+  `--confcutdir` below `tests/`, and that keeps the two tests in
+  `test_coverage_policy.py` that would notice it from running, by
+  narrowing `testpaths`, or with `-k` or `--deselect`. They are the test
+  that lists the files which must not exist and the one that holds the
+  options in force. Such a file passes every gate with coverage off:
+  every other test runs and passes, and the count of tests drops by as
+  few as two. Any check that pytest runs can be switched off by the same
+  file. It is a new file at the root of the repository, plain to see in
+  the pull request, and review is what catches it.
 
 ## Pros and cons of the options
 
@@ -172,6 +178,10 @@ which is why this record is accepted without a ruling.
   the gate off with every test passing. The check in `tests/conftest.py`
   and the four further file names now stop such a file; the two limits
   that remain are stated above. The policy itself is unchanged.
+* Corrected again on 2026-12-13, after a third review: the second limit
+  had been stated as a file that narrows the tests collected so that
+  `test_coverage_policy.py` is left out. Keeping its two tests that
+  would notice from running is enough, and the Confirmation now says so.
 * Related: ADR 0001 (tooling and jobs), ADR 0010 (the replay of test
   commits), plan section 7 (testing).
 * References: [R-COVERAGE] for the built-in exclusions and for the two

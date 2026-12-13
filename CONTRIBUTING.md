@@ -122,7 +122,9 @@ Coverage is 100 % of lines and branches, with no exclusions of any kind:
 takes its settings from `pyproject.toml` alone. Given a `pytest.toml`,
 `.pytest.toml`, `pytest.ini` or `.pytest.ini` at the root, it would read
 that file instead and drop the coverage gate, so `tests/conftest.py` then
-stops the run before any test is collected.
+stops the run before any test is collected. The build does not catch such
+a file if it also keeps `tests/conftest.py` from loading and the two tests
+that look for such files from running; that is left to review.
 
 ## Commit messages
 

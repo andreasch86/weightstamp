@@ -204,7 +204,9 @@ filterwarnings = ["error"]
 # only source of settings, fails if a file that pytest or coverage.py
 # would read in its place exists, and checks that the pragmas really have
 # no effect. tests/conftest.py stops any run in which pytest read its
-# settings from a file other than this one.
+# settings from a file other than this one, unless that file also keeps
+# tests/conftest.py from loading and those tests from running; that is
+# left to review (ADR 0009).
 
 [tool.coverage.run]
 branch = true
