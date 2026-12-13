@@ -40,9 +40,19 @@ commit, where they must fail, and again at the next commit, where they must
 pass. It prints one line per pair: the "red then green" evidence. A ``feat``
 or ``fix`` commit on code that has no ``test`` commit directly before it, or
 whose ``test`` commit adds or changes no test file under ``tests/``, cannot
-show that evidence and fails the replay as well. So does a code commit that
-itself changes or removes one of those test files: the code has to pass the
-tests as they were committed.
+show that evidence and fails the replay as well. So does a pair in which,
+between the ``test`` commit and the code commit, something besides the code
+changed that decides how the tests run: a file under ``tests/``; a
+``conftest.py`` at any depth; a ``pytest.ini``, ``.pytest.ini``,
+``pytest.toml`` or ``.pytest.toml``; or pytest's settings in
+``pyproject.toml``, the ``[tool.pytest]`` table with
+``[tool.pytest.ini_options]`` inside it, compared as parsed TOML, so that
+the rest of that file may change. It does not matter whether the code
+commit made the change or a side branch merged in between: the code has to
+pass the tests as they were committed, under the same settings, and nothing
+is run for such a pair. Code under ``src/`` or ``devtools/`` can still make
+a test pass dishonestly, so the replay is evidence for a reviewer, not
+proof.
 
 Red is a failed test run, told by the exit statuses pytest uses: 1, tests
 ran and failed; 2, collection stopped, which is what importing a module that
@@ -89,6 +99,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import tomllib
 import types
 from typing import Final, NoReturn
 
@@ -113,6 +124,16 @@ CODE_TYPES: Final = ("feat", "fix")
 CODE_DIRECTORIES: Final = ("src/", "devtools/")
 TEST_DIRECTORY: Final = "tests/"
 TEST_FILE_PATTERNS: Final = ("test_*.py", "*_test.py")
+# Files that decide how pytest runs the tests, wherever they are; and the
+# file in which pytest's settings, and nothing else, count as well.
+PYTEST_FILES: Final = (
+    "conftest.py",
+    "pytest.ini",
+    ".pytest.ini",
+    "pytest.toml",
+    ".pytest.toml",
+)
+PYPROJECT: Final = "pyproject.toml"
 
 ASSISTANT_EMAIL: Final = "noreply@anthropic.com"
 BOT_SUFFIX: Final = "[bot]"
@@ -497,6 +518,58 @@ def _run_at(root: pathlib.Path, revision: str, command: Sequence[str]) -> int:
     return result.returncode
 
 
+def _pytest_settings(root: pathlib.Path, revision: str) -> object:
+    # pytest's settings in the root pyproject.toml at `revision`: the
+    # [tool.pytest] table, which holds [tool.pytest.ini_options] as well;
+    # None if there are none, and the file's text if it is not TOML, so
+    # that it compares equal to nothing but itself.
+    if not _git.run(
+        ["ls-tree", "--name-only", revision, "--", PYPROJECT], root
+    ):
+        return None
+    text = _git.run(["cat-file", "blob", f"{revision}:{PYPROJECT}"], root)
+    try:
+        tool = tomllib.loads(text).get("tool")
+    except tomllib.TOMLDecodeError:
+        return text
+    return tool.get("pytest") if isinstance(tool, dict) else None
+
+
+def _changed_around_the_tests(
+    root: pathlib.Path, test: Commit, commit: Commit
+) -> list[str]:
+    # What differs between the two commits, besides the code, that decides
+    # how the tests run: files under tests/, files named in PYTEST_FILES at
+    # any depth, and pytest's settings in pyproject.toml. Comparing the two
+    # trees, not the code commit's own changes, takes in whatever a merge
+    # between them brought.
+    paths = _git.run(
+        [
+            "diff-tree",
+            "-r",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            test.revision,
+            commit.revision,
+        ],
+        root,
+    ).split("\0")
+    changed = [
+        path
+        for path in paths
+        if path.startswith(TEST_DIRECTORY)
+        or posixpath.basename(path) in PYTEST_FILES
+    ]
+    settings_changed = PYPROJECT in paths and (
+        _pytest_settings(root, test.revision)
+        != _pytest_settings(root, commit.revision)
+    )
+    if settings_changed:
+        changed.append(f"the pytest settings in {PYPROJECT}")
+    return changed
+
+
 def _replay_pair(
     root: pathlib.Path,
     test: Commit | None,
@@ -512,12 +585,12 @@ def _replay_pair(
             f"the test commit {test.label} adds or changes no test file "
             f"under {TEST_DIRECTORY}"
         )
-    rewritten = sorted({path for _, path in commit.changes}.intersection(files))
-    if rewritten:
+    changed = _changed_around_the_tests(root, test, commit)
+    if changed:
         return False, (
-            f"this commit changes {' '.join(rewritten)}, which the test "
-            f"commit {test.label} added or changed: the code must pass the "
-            "tests as they were committed"
+            f"{', '.join(changed)} changed between the test commit "
+            f"{test.label} and this commit: the code must pass the tests as "
+            "they were committed, under the same pytest settings"
         )
     red = _run_at(root, test.revision, [*command, *files])
     green = _run_at(root, commit.revision, [*command, *files])
