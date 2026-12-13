@@ -95,9 +95,15 @@ no pair could turn green. Coverage is the business of the full test run, not
 of the replay.
 
 ``merge-signoff --commit C`` fails unless ``C`` carries a ``Signed-off-by:``
-trailer of a person: a name and an e-mail address, not those of an
-automated account, of the assistant or of GitHub itself. It does not ask
-whose: that only the owner can merge is a repository setting.
+trailer of a person. The check takes that to be ``Name <address>`` with a
+name that is not empty and does not end in ``[bot]``, and an address - all
+that stands between the angle brackets - with text on both sides of a
+single at sign and no white space, which is neither the assistant's
+``noreply@anthropic.com``, nor GitHub's own ``noreply@github.com``, nor a
+bot's, whose part before the at sign ends in ``[bot]``; the address is
+compared without regard to case. Nothing more is asked of the address, and
+the check does not ask whose it is: that only the owner can merge is a
+repository setting.
 
 Run as ``python -m devtools.commits <sub-command>`` from the repository
 root.
@@ -380,15 +386,18 @@ def _identity(value: str) -> tuple[str, str] | None:
 
 
 def _is_person(identity: tuple[str, str] | None) -> bool:
-    # Whether a sign-off names a person: a name and an e-mail address, and
-    # neither an automated account nor a service's own address.
+    # Whether a sign-off names a person, as the module's docstring has it:
+    # a name that is not a bot's, and a whole address with text on both
+    # sides of its at sign that is neither a service's own nor a bot's.
     if identity is None:
         return False
     name, email = identity
+    local_part = email.partition("@")[0]
     return (
         bool(name)
         and _ADDRESS.fullmatch(email) is not None
         and not name.endswith(BOT_SUFFIX)
+        and not local_part.endswith(BOT_SUFFIX)
         and email not in SERVICE_EMAILS
     )
 
@@ -709,8 +718,11 @@ def merge_signoff_problem(commit: Commit) -> str | None:
 
     Returns:
         ``None`` if a ``Signed-off-by:`` trailer names a person - a name
-        and an e-mail address, and neither an automated account, the
-        assistant nor GitHub itself; otherwise what is wrong.
+        that does not end in ``[bot]``, and an address with text on both
+        sides of a single at sign and no white space that is not the
+        assistant's, not GitHub's ``noreply@github.com`` and not a bot's,
+        whose part before the at sign ends in ``[bot]``; otherwise what is
+        wrong.
     """
     signoffs = commit.values("Signed-off-by")
     if any(map(_is_person, map(_identity, signoffs))):
