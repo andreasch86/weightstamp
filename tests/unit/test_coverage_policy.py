@@ -15,9 +15,10 @@
 """Tests of the coverage policy in ``pyproject.toml`` (ADR 0009).
 
 The policy is 100 % of lines and branches with no exclusion of any kind.
-The first test pins the configuration; the second measures a small sample
-under that configuration, in a separate process, and checks that none of the
-usual ways of hiding code from the measurement has any effect.
+The first tests pin the configuration and where it is read from; the last
+measures a small sample under that configuration, in a separate process, and
+checks that none of the usual ways of hiding code from the measurement has
+any effect.
 """
 
 import json
@@ -96,6 +97,35 @@ def test_coverage_tables_hold_the_policy_and_nothing_else(
             "partial_branches": [],
         },
     }
+
+
+def test_every_test_run_measures_coverage_from_pyproject_alone(
+    repository_root: pathlib.Path,
+) -> None:
+    """The gate is part of every run and has one source of settings.
+
+    pytest measures coverage only because its options say so, and
+    coverage.py would read a ``.coveragerc`` before ``pyproject.toml``. The
+    options are pinned here, with the configuration file named in them.
+    """
+    with (repository_root / "pyproject.toml").open("rb") as stream:
+        options = tomllib.load(stream)["tool"]["pytest"]["addopts"]
+
+    assert options == [
+        "--import-mode=importlib",
+        "--cov",
+        "--cov-config=pyproject.toml",
+        "--cov-report=term-missing",
+    ]
+
+
+def test_no_other_file_configures_coverage(
+    repository_root: pathlib.Path,
+) -> None:
+    """The files coverage.py would also read for settings do not exist."""
+    others = [".coveragerc", "setup.cfg", "tox.ini"]
+    found = [name for name in others if (repository_root / name).exists()]
+    assert found == []
 
 
 def test_nothing_is_hidden_from_the_measurement(
