@@ -51,6 +51,11 @@ text = '"Pre-release reference implementation. Not independently audited. Not fo
 reason = "The plan quotes the rule-5 notice word for word."
 
 [[allow]]
+path = "SECURITY.md"
+text = "Pre-release reference implementation. Not independently audited. Not for production use. Provided as is, without warranty."
+reason = "The rule-5 notice, shown at the top of the security policy."
+
+[[allow]]
 path = "src/weightstamp/_notice.py"
 text = "Pre-release reference implementation. Not independently audited."
 reason = "The rule-5 notice as the command line prints it."
@@ -81,6 +86,11 @@ reason = "A disclaimer."
 path = "docs/decisions/0001-language-and-tooling.md"
 text = '''(fails on "certified", "compliant", "compliance", "validated", "audited", "quantum-proof", "future-proof", "unbreakable" or "military-grade" unless the sentence is listed'''
 reason = "Describes this check: the words are named as the words it fails on."
+
+[[allow]]
+path = "CONTRIBUTING.md"
+text = '''The words "certified", "compliant", "compliance", "validated", "audited", "quantum-proof", "future-proof", "unbreakable" and "military-grade" fail the build wherever they appear'''
+reason = "States the wording rule for contributors: the words are named as the words the check fails on."
 
 [[allow]]
 path = "docs/decisions/0002-cryptographic-library.md"

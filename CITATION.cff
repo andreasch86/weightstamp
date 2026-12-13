@@ -1,0 +1,73 @@
+# Copyright 2026 The weightstamp Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# How to cite this project (Citation File Format 1.2.0). The works it builds
+# on are listed under `references`; please cite them as well (ADR 0004).
+
+cff-version: 1.2.0
+message: >-
+  If you refer to this software, please cite it using the metadata in this
+  file. Please also cite the OpenSSF model-signing library, which it
+  extends, and the OpenSSF Model Signing specification, which it follows;
+  both are listed under "references".
+type: software
+title: weightstamp
+abstract: >-
+  Pre-release reference implementation of quantum-resistant signing and
+  verification for machine-learning model artefacts, designed as an
+  extension of the OpenSSF model-signing library. An independent project:
+  it is not an OpenSSF or Sigstore project, and neither has reviewed or
+  endorsed it. Not for production use.
+authors:
+  - name: The weightstamp Authors
+version: 0.1.0.dev0
+license: Apache-2.0
+repository-code: "https://github.com/andreasch86/weightstamp"
+url: "https://github.com/andreasch86/weightstamp"
+keywords:
+  - machine learning
+  - model signing
+  - post-quantum cryptography
+  - ML-DSA
+  - software supply chain
+references:
+  - type: software
+    title: "model-signing: the OpenSSF model-signing library"
+    authors:
+      - name: The Sigstore Authors
+    license: Apache-2.0
+    repository-code: "https://github.com/sigstore/model-transparency"
+    url: "https://pypi.org/project/model-signing/"
+    notes: >-
+      The library this project extends. Its hashing, manifest and signed
+      statement are reused.
+  - type: standard
+    title: OpenSSF Model Signing (OMS) specification
+    authors:
+      - name: The OpenSSF Authors
+    license: Apache-2.0
+    repository-code: "https://github.com/ossf/model-signing-spec"
+    url: "https://github.com/ossf/model-signing-spec"
+    notes: >-
+      The specification of the signature format that the library
+      implements and that this project follows.
+  - type: software
+    title: "protobuf-specs: Sigstore's bundle formats"
+    authors:
+      - name: The Sigstore Authors
+    license: Apache-2.0
+    repository-code: "https://github.com/sigstore/protobuf-specs"
+    url: "https://github.com/sigstore/protobuf-specs"
+    notes: >-
+      The bundle formats that carry the signatures.
