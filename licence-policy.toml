@@ -178,6 +178,12 @@ ruled = 2026-12-13
 # is later installed in another version, or declares anything else, the
 # gate fails and says so: read the licence file of the new release, then
 # update `version`, `declared`, `evidence` and `date` here.
+#
+# A determination also speaks for a package that the lockfile holds but the
+# bill of materials does not, because it is installed only on a platform
+# other than the one the bill of materials is written on. The gate, run
+# with `--lock uv.lock`, fails on such a package unless a determination
+# here records an inspection of the locked version (colorama, at the end).
 
 [[determinations]]
 name = "sigstore-models"
@@ -243,4 +249,16 @@ version = "2.17"
 declared = ["License :: OSI Approved :: BSD License"]
 licence = "BSD-2-Clause"
 evidence = "Release 2.17, as locked: the metadata gives the classifier 'License :: OSI Approved :: BSD License' and the License field 'BSD 2-Clause License'. The licence file in the wheel, licenses/LICENSE, is headed 'BSD 2-Clause License', copyright 2019 David Seddon, and has two conditions."
+date = 2026-12-13
+
+# Installed on Windows only (pytest asks for it there), so it is in uv.lock
+# and not in the bill of materials, which is written on Linux. `declared`
+# is what its metadata gives; that a bill of materials written on Windows
+# gives the same has not been tried.
+[[determinations]]
+name = "colorama"
+version = "0.4.6"
+declared = ["License :: OSI Approved :: BSD License"]
+licence = "BSD-3-Clause"
+evidence = "Release 0.4.6, as locked: the metadata gives only the classifier 'License :: OSI Approved :: BSD License'. The licence file in the wheel, licenses/LICENSE.txt, is the three-clause BSD licence (redistribution of source, redistribution in binary form, no endorsement), copyright 2010 Jonathan Hartley. Wheel fetched on 2026-12-13; its SHA-256 is the one in uv.lock."
 date = 2026-12-13

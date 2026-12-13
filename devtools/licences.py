@@ -42,12 +42,22 @@ the determination has been made again. The project's own root component is
 skipped. Exceptions that match no component, and determinations that are
 not needed, are reported without failing.
 
-``notices`` writes ``THIRD_PARTY_NOTICES.md`` from the same data, or with
-``--check`` fails if the committed file differs from what it would write.
+A bill of materials describes the environment it was written in, on one
+platform. With ``--lock uv.lock``, ``check`` also reads the lockfile, which
+holds the packages of every platform, and fails on a locked package that is
+not a component of the bill of materials in that very version - one that is
+installed only elsewhere, such as a dependency for Windows alone - unless a
+manual determination records an inspection of that version. Such a package
+is then held to the same rule as a component.
 
-Run as ``python -m devtools.licences check sbom.cdx.json`` and
-``python -m devtools.licences notices sbom.cdx.json`` from the repository
-root.
+``notices`` writes ``THIRD_PARTY_NOTICES.md`` from the bill of materials, or
+with ``--check`` fails if the committed file differs from what it would
+write. It lists what the bill of materials lists, so a package that is
+installed only on another platform is not in it.
+
+Run as ``python -m devtools.licences check sbom.cdx.json --lock uv.lock``
+and ``python -m devtools.licences notices sbom.cdx.json`` from the
+repository root.
 """
 
 import argparse
@@ -124,6 +134,10 @@ class PolicyError(Exception):
 
 class BomError(Exception):
     """The bill of materials cannot be read or is not CycloneDX JSON."""
+
+
+class LockError(Exception):
+    """The lockfile cannot be read or is not a uv lockfile."""
 
 
 class _MalformedError(Exception):
@@ -587,6 +601,46 @@ def read_bom(path: pathlib.Path) -> list[Component]:
     return sorted(components, key=lambda c: (package_key(c.name), c.version))
 
 
+def read_lock(path: pathlib.Path) -> list[tuple[str, str]]:
+    """Reads the packages of a uv lockfile.
+
+    The project itself, which the lockfile gives the source ``.``, is left
+    out.
+
+    Args:
+        path: The lockfile, ``uv.lock``.
+
+    Returns:
+        ``(name, version)`` of every other package, sorted, each once.
+
+    Raises:
+        LockError: If the file cannot be read or is not of that format.
+    """
+    try:
+        document = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise LockError(f"cannot be read: {error}") from error
+    packages = document.get("package")
+    if not isinstance(packages, list):
+        raise LockError("holds no [[package]] table: is it a uv lockfile?")
+    locked = set()
+    for number, package in enumerate(packages, start=1):
+        if not isinstance(package, dict) or not _text(package.get("name")):
+            raise LockError(f"package {number} has no name")
+        source = package.get("source")
+        if isinstance(source, dict) and "." in (
+            source.get("editable"),
+            source.get("virtual"),
+        ):
+            continue
+        if not _text(package.get("version")):
+            raise LockError(
+                f"package {number} ({package['name']}) has no version"
+            )
+        locked.add((package["name"], package["version"]))
+    return sorted(locked, key=lambda item: (package_key(item[0]), item))
+
+
 @dataclasses.dataclass(frozen=True)
 class Verdict:
     """The gate's finding for one component.
@@ -731,37 +785,118 @@ def evaluate(component: Component, policy: Policy) -> Verdict:
             return verdict(None, outdated)
         known[_key(determination.licence)] = determination.licence
     licence = _join("AND", list(known.values()))
+    return verdict(licence, _ruling(licence, unsettled, exception, policy))
+
+
+def _ruling(
+    licence: Expression,
+    unsettled: Sequence[tuple[str, frozenset[str]]],
+    exception: NamedException | None,
+    policy: Policy,
+) -> str | None:
+    # Applies the rule to a licence that has been worked out: None if the
+    # package passes, otherwise why it fails. `unsettled` holds the
+    # ambiguous names its metadata gives, each with what it may denote.
     leaves = set(_leaves(licence))
     for name, members in unsettled:
         if leaves.isdisjoint(members):
-            return verdict(
-                licence,
-                f'{show(licence)} is not a licence that "{name}" can denote',
-            )
+            return f'{show(licence)} is not a licence that "{name}" can denote'
     if exception is not None:
         if _key(exception.licence) != _key(licence):
-            return verdict(
-                licence,
+            return (
                 f"the named exception records {show(exception.licence)} but "
                 f"the licence is now {show(licence)}: the exception no "
                 "longer matches and needs the owner's ruling again "
-                "(ADR 0004, rule 10)",
+                "(ADR 0004, rule 10)"
             )
-        return verdict(licence, None)
+        return None
     refused = _not_allowed(licence, policy.allowed)
     if refused:
-        return verdict(
-            licence,
+        return (
             f"licence {show(licence)} is outside the rule (not allowed: "
             f"{', '.join(refused)}) and the package has no named exception: "
-            "stop and ask the owner (ADR 0004)",
+            "stop and ask the owner (ADR 0004)"
         )
-    return verdict(licence, None)
+    return None
 
 
-def _problems(bom: pathlib.Path, verdicts: Sequence[Verdict]) -> list[str]:
+def _judge_absent(name: str, version: str, policy: Policy) -> Verdict:
+    # The verdict for a locked package that the bill of materials does not
+    # hold: only a manual determination for that version can speak for it.
+    key = package_key(name)
+    exception = policy.exceptions.get(key)
+    determination = policy.determinations.get(key)
+    absent = (
+        "is locked but is not in the bill of materials, which describes one "
+        "platform, "
+    )
+    if determination is None:
+        return Verdict(
+            Component(name, version, (), ""),
+            None,
+            f"{absent}so its licence has not been judged, and the policy "
+            "records no manual determination for it: inspect it and record "
+            "one (ADR 0004, rule 4)",
+            exception,
+            None,
+        )
+    declared = tuple(("name", value) for value in determination.declared)
+    component = Component(name, version, declared, "")
+    if determination.version != version:
+        return Verdict(
+            component,
+            None,
+            f"{absent}and the manual determination of "
+            f"{determination.date.isoformat()} is for {determination.name} "
+            f"{determination.version}: inspect this release and record the "
+            "determination again (ADR 0004, rule 4)",
+            exception,
+            determination,
+        )
+    unsettled = [
+        (value, policy.ambiguous[_spelling_key(value)])
+        for value in determination.declared
+        if _spelling_key(value) in policy.ambiguous
+    ]
+    problem = _ruling(determination.licence, unsettled, exception, policy)
+    return Verdict(
+        component, determination.licence, problem, exception, determination
+    )
+
+
+def judge_locked(
+    locked: Sequence[tuple[str, str]],
+    components: Sequence[Component],
+    policy: Policy,
+) -> list[Verdict]:
+    """Judges the locked packages that the bill of materials does not hold.
+
+    A bill of materials lists what is installed on the platform it was
+    written on. A package that the lockfile holds for another platform, or
+    in another version than the one installed, is not in it.
+
+    Args:
+        locked: ``(name, version)`` of every locked package.
+        components: The components of the bill of materials.
+        policy: The policy.
+
+    Returns:
+        One verdict for each locked package that is no component in that
+        version. It passes only if the policy records a manual
+        determination for that version and the licence so determined
+        passes the rule.
+    """
+    present = {(package_key(item.name), item.version) for item in components}
     return [
-        f"{bom}: {verdict.component.name} {verdict.component.version}: "
+        _judge_absent(name, version, policy)
+        for name, version in locked
+        if (package_key(name), version) not in present
+    ]
+
+
+def _problems(source: pathlib.Path, verdicts: Sequence[Verdict]) -> list[str]:
+    return [
+        f"{source}: {verdict.component.name} {verdict.component.version}: "
         f"{verdict.problem}"
         for verdict in verdicts
         if verdict.problem is not None
@@ -926,6 +1061,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             default=pathlib.Path(POLICY_FILE),
             help=f"the policy file (default: {POLICY_FILE})",
         )
+    check.add_argument(
+        "--lock",
+        type=pathlib.Path,
+        metavar="FILE",
+        help=(
+            "also read the uv lockfile FILE and fail on a locked package "
+            "that is not in the bill of materials and has no manual "
+            "determination for its version"
+        ),
+    )
     target = notices.add_mutually_exclusive_group()
     target.add_argument(
         "--check",
@@ -954,18 +1099,44 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     verdicts = [evaluate(component, policy) for component in components]
     problems = _problems(arguments.bom, verdicts)
+    # Only `check` has the option. Without it, `absent` stays empty and
+    # the output is that of a run on the bill of materials alone.
+    lock: pathlib.Path | None = vars(arguments).get("lock")
+    absent: list[Verdict] = []
+    if lock is not None:
+        try:
+            locked = read_lock(lock)
+        except LockError as error:
+            sys.stderr.write(f"licences: {lock}: {error}\n")
+            return 2
+        absent = judge_locked(locked, components, policy)
+        problems += _problems(lock, absent)
     if problems:
+        judged = "component(s)" + " and locked package(s)" * (lock is not None)
         sys.stdout.write("\n".join(problems) + "\n")
         sys.stdout.write(
-            f"licences: {len(problems)} of {len(verdicts)} component(s) fail "
-            f"{arguments.policy}\n"
+            f"licences: {len(problems)} of {len(verdicts) + len(absent)} "
+            f"{judged} fail {arguments.policy}\n"
         )
         return 1
     if arguments.command == "check":
-        sys.stdout.write("\n".join(report(verdicts, policy)) + "\n")
-        sys.stdout.write(
-            f"licences: {len(verdicts)} component(s) pass {arguments.policy}\n"
-        )
+        lines = report([*verdicts, *absent], policy)
+        passing = f"{len(verdicts)} component(s)"
+        if lock is not None:
+            stood_in = ", ".join(
+                f"{verdict.component.name} {verdict.component.version}"
+                for verdict in absent
+            )
+            lines.append(
+                "licences: locked packages outside the bill of materials, "
+                f"judged by their manual determinations: {stood_in or 'none'}"
+            )
+            passing += (
+                f" and {len(absent)} locked package(s) outside the bill of "
+                "materials"
+            )
+        lines.append(f"licences: {passing} pass {arguments.policy}")
+        sys.stdout.write("\n".join(lines) + "\n")
         return 0
     generated = render_notices(verdicts, policy)
     if arguments.check is None:
