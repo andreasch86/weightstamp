@@ -22,7 +22,17 @@ run together with other letters or digits is not a use. An underscore is
 not a letter here, so ``_word_``, which Markdown shows as emphasis, and an
 identifier such as ``is_word`` are both uses. The words written with a
 hyphen are matched however their halves are joined: by any hyphen or dash,
-by white space, a line break included, or by nothing.
+by an underscore, by white space, by at most one line break, or by
+nothing. Halves with a blank line between them are not a use: they stand
+in different paragraphs. An honest phrase in which the two halves happen to
+stand side by side, the second as a noun of its own, is read as the word
+all the same, and has to be reworded.
+
+Characters that show nothing - the soft hyphen, the zero-width space,
+non-joiner and joiner, the word joiner and the zero-width no-break space -
+are removed before matching, from the files and from the allow-list alike,
+so none of them can hide a word. A message quotes the word as a reader sees
+it, and gives the line it starts on.
 
 A use is excused only if ``wording-allow.toml`` lists it: the path (or a
 glob pattern over paths) and the exact sentence or line fragment around the
@@ -83,10 +93,26 @@ ALLOW_FILE: Final = "wording-allow.toml"
 # A letter or a digit in any script, but not the underscore.
 _LETTER: Final = r"[^\W_]"
 
-# What may stand where a forbidden word has its hyphen: white space, the
-# hyphen-minus, a soft hyphen, the hyphens and dashes U+2010 to U+2015, the
-# minus sign, in any number, or nothing at all.
-_JOINT: Final = r"[\s\-\u00ad\u2010-\u2015\u2212]*"
+# Characters that show nothing where they stand: the soft hyphen, the
+# zero-width space, non-joiner and joiner, the word joiner and the
+# zero-width no-break space (a byte-order mark at the start of a file).
+# They are removed from the files and from the allow-list's fragments
+# before anything is matched. None of them is a line break, so the line
+# numbers stay as they were.
+_INVISIBLE: Final = dict.fromkeys(
+    map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff")
+)
+
+# What may stand where a forbidden word has its hyphen: the hyphen-minus,
+# the underscore, the Armenian hyphen, the hyphens and dashes U+2010 to
+# U+2015, the minus sign, the small and the fullwidth hyphen-minus, and
+# white space other than a line break, in any number, or nothing at all;
+# and at most one line break among them. A second line break would put a
+# blank line between the halves, which ends a paragraph, so they are not a
+# use. `[^\S\r\n]` keeps the non-breaking space and the other spaces of
+# Unicode, which `[ \t]` would lose.
+_JOINER: Final = r"(?:[^\S\r\n]|[\-_\u058a\u2010-\u2015\u2212\ufe63\uff0d])*"
+_JOINT: Final = rf"{_JOINER}(?:\r?\n{_JOINER})?"
 
 _FORBIDDEN: Final = re.compile(
     rf"(?<!{_LETTER})(?:"
@@ -193,7 +219,8 @@ def load_allowances(allow_file: pathlib.Path) -> list[Allowance]:
                 f"{where}: an entry needs exactly the keys path, text and "
                 "reason, each a non-empty string"
             )
-        if not _is_fragment_around_a_word(entry["text"]):
+        visible = entry["text"].translate(_INVISIBLE)
+        if not _is_fragment_around_a_word(visible):
             raise AllowListError(
                 f"{where}: the text must be the sentence or line fragment "
                 "around a forbidden word, not a bare word and not text "
@@ -205,7 +232,7 @@ def load_allowances(allow_file: pathlib.Path) -> list[Allowance]:
                 path=entry["path"],
                 text=entry["text"],
                 reason=entry["reason"],
-                pattern=_fragment_pattern(entry["text"]),
+                pattern=_fragment_pattern(visible),
             )
         )
     return allowances
@@ -243,10 +270,11 @@ def check(root: pathlib.Path, allow_file: pathlib.Path) -> list[str]:
         if not is_text or path == skipped:
             continue
         try:
-            text = (root / path).read_text(encoding="utf-8")
+            raw = (root / path).read_text(encoding="utf-8")
         except UnicodeDecodeError:
             problems.append(f"{path}:1: the file is not valid UTF-8")
             continue
+        text = raw.translate(_INVISIBLE)
         excused = [
             (match.start(), match.end(), allowance)
             for allowance in allowances
