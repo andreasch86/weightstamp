@@ -34,9 +34,13 @@ policy's reviewed tables: ``spellings`` maps a name to one identifier;
 ``ambiguous`` lists names such as the trove classifier "BSD License" that do
 not say which licence is meant, and such a name is settled only by a
 specific identifier beside it or by a manual determination that it can
-denote. The project's own root component is skipped. Exceptions that match
-no component, and determinations that are not needed, are reported without
-failing.
+denote. A manual determination is the record of one inspection: it names
+the version that was inspected and the licence entries the bill of
+materials gave for it, and it settles that release with those entries and
+nothing else. For another version, or other entries, the gate fails until
+the determination has been made again. The project's own root component is
+skipped. Exceptions that match no component, and determinations that are
+not needed, are reported without failing.
 
 ``notices`` writes ``THIRD_PARTY_NOTICES.md`` from the same data, or with
 ``--check`` fails if the committed file differs from what it would write.
@@ -77,7 +81,14 @@ _POLICY_KEYS: Final = (
     "determinations",
 )
 _EXCEPTION_KEYS: Final = ("name", "licence", "scope", "reason", "ruled")
-_DETERMINATION_KEYS: Final = ("name", "licence", "evidence", "date")
+_DETERMINATION_KEYS: Final = (
+    "name",
+    "version",
+    "declared",
+    "licence",
+    "evidence",
+    "date",
+)
 
 _NOTICES_HEADER: Final = f"""\
 # Third-party notices
@@ -277,12 +288,17 @@ class Determination:
 
     Attributes:
         name: The package.
+        version: The version that was inspected.
+        declared: The licence entries the bill of materials gave for that
+            version, as written; empty if it gave none.
         licence: The conclusion.
         evidence: What was inspected.
         date: When.
     """
 
     name: str
+    version: str
+    declared: tuple[str, ...]
     licence: Expression
     evidence: str
     date: datetime.date
@@ -345,12 +361,13 @@ def _table(document: Mapping[str, Any], name: str) -> dict[str, Any]:
 def _records(
     document: Mapping[str, Any], table: str, keys: Sequence[str]
 ) -> Iterator[tuple[str, dict[str, Any]]]:
-    # The `[[table]]` entries, each checked to have exactly `keys`, the
-    # last of which is a date and the others text; no package twice.
+    # The `[[table]]` entries, each checked to have exactly `keys`: the
+    # last a date, `declared` a list of texts, the others text. No package
+    # twice.
     entries = document.get(table, [])
     if not isinstance(entries, list):
         raise PolicyError(f"{table} must be a list of [[{table}]] tables")
-    *texts, day = keys
+    *texts, day = (key for key in keys if key != "declared")
     seen: set[str] = set()
     for number, entry in enumerate(entries, start=1):
         where = f"{table} entry {number}"
@@ -364,6 +381,13 @@ def _records(
             )
         if type(entry[day]) is not datetime.date:
             raise PolicyError(f"{where}: {day} must be a date, YYYY-MM-DD")
+        declared = entry.get("declared", [])
+        if not isinstance(declared, list) or not all(map(_text, declared)):
+            raise PolicyError(
+                f"{where}: declared must be a list of the licence entries "
+                "the bill of materials gives, each non-empty text; an empty "
+                "list if it gives none"
+            )
         name = package_key(entry["name"])
         if name in seen:
             raise PolicyError(f"{where}: {entry['name']} is listed twice")
@@ -448,6 +472,8 @@ def load_policy(path: pathlib.Path) -> Policy:
     for key, entry in _records(document, "determinations", _DETERMINATION_KEYS):
         determinations[key] = Determination(
             name=entry["name"],
+            version=entry["version"].strip(),
+            declared=tuple(item.strip() for item in entry["declared"]),
             licence=_licence_field(
                 f"determination for {entry['name']}: licence", entry["licence"]
             ),
@@ -620,8 +646,30 @@ def _not_allowed(expression: Expression, allowed: frozenset[str]) -> list[str]:
     ]
 
 
+def _quoted(values: Sequence[str]) -> str:
+    return "; ".join(f'"{value}"' for value in values)
+
+
 def _written(component: Component) -> str:
-    return "; ".join(f'"{value}"' for _, value in component.declared)
+    return _quoted([value for _, value in component.declared])
+
+
+def _outdated(component: Component, determination: Determination) -> str | None:
+    # None if the determination was made for this release and for the
+    # licence entries it has now; otherwise why it settles nothing.
+    now = [value for _, value in component.declared]
+    if determination.version == component.version and sorted(
+        determination.declared
+    ) == sorted(now):
+        return None
+    return (
+        f"the manual determination of {determination.date.isoformat()} "
+        f"settles {determination.name} {determination.version} declaring "
+        f"{_quoted(determination.declared) or 'nothing'}, but the bill of "
+        f"materials has {component.name} {component.version} declaring "
+        f"{_quoted(now) or 'nothing'}: inspect this release and record the "
+        "determination again (ADR 0004, rule 4)"
+    )
 
 
 def evaluate(component: Component, policy: Policy) -> Verdict:
@@ -678,6 +726,9 @@ def evaluate(component: Component, policy: Policy) -> Verdict:
                 f"{stated}, and the policy records no manual determination "
                 "for this package",
             )
+        outdated = _outdated(component, determination)
+        if outdated is not None:
+            return verdict(None, outdated)
         known[_key(determination.licence)] = determination.licence
     licence = _join("AND", list(known.values()))
     leaves = set(_leaves(licence))

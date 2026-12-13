@@ -170,51 +170,77 @@ ruled = 2026-12-13
 # one of the identifiers that name can denote. A determination settles what
 # the licence is; whether that licence is acceptable is still decided by
 # the rule and the named exceptions above.
+#
+# A determination is the record of one inspection, so it is bound to what
+# was inspected: `version` is the release whose files were read, and
+# `declared` lists the licence entries the bill of materials gives for that
+# release, word for word (an empty list if it gives none). If the package
+# is later installed in another version, or declares anything else, the
+# gate fails and says so: read the licence file of the new release, then
+# update `version`, `declared`, `evidence` and `date` here.
 
 [[determinations]]
 name = "sigstore-models"
+version = "0.0.8"
+declared = []
 licence = "MIT"
 evidence = "The metadata declares no licence: no License field, no License-Expression and no licence classifier (release 0.0.6, as recorded in ADR 0004; the same in the wheel of release 0.0.8 fetched on 2026-12-09). The licence file in the wheel, licenses/LICENSE, is the MIT licence, copyright Astral Software Inc."
 date = 2026-12-09
 
 [[determinations]]
 name = "pathspec"
+version = "1.1.1"
+declared = [
+  "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)",
+]
 licence = "MPL-2.0"
 evidence = "Release 1.1.1, as locked: the metadata gives only the classifier 'License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)'. The licence file in the wheel, licenses/LICENSE, is the Mozilla Public License Version 2.0. MPL-2.0-no-copyleft-exception would require the notice of that licence's Exhibit B ('Incompatible With Secondary Licenses') on the code; apart from the licence text itself, which prints the exhibit as every copy does, no file of the installed package carries it."
 date = 2026-12-13
 
 [[determinations]]
 name = "arrow"
+version = "1.4.0"
+declared = ["License :: OSI Approved :: Apache Software License"]
 licence = "Apache-2.0"
 evidence = "Release 1.4.0, as locked: the metadata gives only the classifier 'License :: OSI Approved :: Apache Software License'. The licence file in the wheel, licenses/LICENSE, is the Apache License, Version 2.0, January 2004."
 date = 2026-12-13
 
 [[determinations]]
 name = "pip-api"
+version = "0.0.35"
+declared = ["License :: OSI Approved :: Apache Software License"]
 licence = "Apache-2.0"
 evidence = "Release 0.0.35, as locked: the metadata gives the classifier 'License :: OSI Approved :: Apache Software License' and a License field that starts 'Apache License'. The licence file in the wheel, licenses/LICENSE, is the Apache License, Version 2.0, January 2004."
 date = 2026-12-13
 
 [[determinations]]
 name = "pip-audit"
+version = "2.10.1"
+declared = ["License :: OSI Approved :: Apache Software License"]
 licence = "Apache-2.0"
 evidence = "Release 2.10.1, as locked: the metadata gives only the classifier 'License :: OSI Approved :: Apache Software License'. The licence file in the wheel, licenses/LICENSE, is the Apache License, Version 2.0, January 2004."
 date = 2026-12-13
 
 [[determinations]]
 name = "sortedcontainers"
+version = "2.4.0"
+declared = ["License :: OSI Approved :: Apache Software License"]
 licence = "Apache-2.0"
 evidence = "Release 2.4.0, as locked: the metadata gives the classifier 'License :: OSI Approved :: Apache Software License' and the License field 'Apache 2.0'. The LICENSE file in the wheel is the standard notice 'Licensed under the Apache License, Version 2.0', copyright 2014-2019 Grant Jenks."
 date = 2026-12-13
 
 [[determinations]]
 name = "grimp"
+version = "3.20"
+declared = ["License :: OSI Approved :: BSD License"]
 licence = "BSD-2-Clause"
 evidence = "Release 3.20, as locked: the metadata gives the classifier 'License :: OSI Approved :: BSD License' and the License field 'BSD 2-Clause License'. The licence file in the wheel, licenses/LICENSE, is headed 'BSD 2-Clause License', copyright 2018 David Seddon, and has two conditions."
 date = 2026-12-13
 
 [[determinations]]
 name = "import-linter"
+version = "2.17"
+declared = ["License :: OSI Approved :: BSD License"]
 licence = "BSD-2-Clause"
 evidence = "Release 2.17, as locked: the metadata gives the classifier 'License :: OSI Approved :: BSD License' and the License field 'BSD 2-Clause License'. The licence file in the wheel, licenses/LICENSE, is headed 'BSD 2-Clause License', copyright 2019 David Seddon, and has two conditions."
 date = 2026-12-13
