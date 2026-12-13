@@ -18,10 +18,14 @@
 # This is the "advanced setup": the repository's "default setup" for code
 # scanning must stay off, or the two will conflict.
 #
-# GitHub switches the weekly run off when a public repository has seen no
-# activity for 60 days; "Enable workflow" on this workflow's page under the
-# Actions tab switches it on again. Runs on pull requests and pushes are
-# not affected.
+# In a public repository, GitHub disables a workflow that has a schedule
+# once the repository has seen no activity for 60 days; "Enable workflow"
+# on this workflow's page under the Actions tab switches it on again.
+# GitHub keeps that state for the whole workflow file, and documents that
+# a disabled workflow is not triggered; it does not say whether runs on
+# pull requests and pushes are spared in this case. Assume they may stop
+# too: if code-scanning results stop appearing on pull requests, look at
+# this workflow's page first.
 
 name: CodeQL
 

@@ -22,12 +22,12 @@
 #
 # Either job can also be started by hand from the Actions tab.
 #
-# GitHub switches the timetable of a workflow off when a public repository
-# has seen no activity for 60 days. Both jobs then stop, at the very time
-# nobody is looking, until someone presses "Enable workflow" on this
-# workflow's page under the Actions tab. The monthly issue is a reminder
-# only: the review is due every month whether or not the reminder arrives
-# (docs/assurance/algorithm-status.md).
+# In a public repository, GitHub disables a workflow that has a schedule
+# once the repository has seen no activity for 60 days. Both jobs then
+# stop, at the very time nobody is looking, until someone presses "Enable
+# workflow" on this workflow's page under the Actions tab. The monthly
+# issue is a reminder only: the review is due every month whether or not
+# the reminder arrives (docs/assurance/algorithm-status.md).
 
 name: Scheduled
 
