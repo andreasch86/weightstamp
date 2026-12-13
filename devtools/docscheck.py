@@ -20,17 +20,26 @@ the community files) and below ``docs/``:
 * every relative link points at a tracked file or at a directory that holds
   one - inline links, images, reference definitions and the ``href`` and
   ``src`` attributes of HTML elements; external links and links within the
-  same page are not followed, and the part after ``#`` is not checked;
+  same page, an empty ``href`` or ``src`` among them, are not followed, and
+  the part after ``#`` is not checked;
 * every reference-style link, ``[text][label]`` or ``[label][]``, has a
   definition of its label in the same file;
-* every reference tag - a word starting ``R-`` inside square brackets,
-  alone as in ``[R-...]`` or in company as in ``[R-..., R-... p. 3]`` - is
-  defined in the first column of a table in ``docs/references.md``;
+* every reference tag - ``R-`` and a name, inside square brackets, alone as
+  in ``[R-...]`` or in company as in ``[R-..., R-... p. 3]`` - is defined in
+  the first column of a table in ``docs/references.md``. The name ends at
+  the first character that is not a letter, a digit, a hyphen or an
+  underscore, so ``[R-...: section 2]`` cites ``R-...``;
 * every table - a run of lines starting with ``|`` - has a delimiter row and
   the same number of cells in every row;
 * every code fence is closed.
 
-Text inside code fences and code spans is not read for links or tags.
+Text inside code fences and code spans is not read for links or tags. The
+lines of a paragraph, up to a blank line or a code fence, are read as one,
+so a group of tags, a reference-style link or an HTML element may be
+wrapped over several lines; a problem is reported on the line where the
+tag, the start of the link or the attribute's value stands. A table row is
+read on its own. The attributes of an HTML element are read outside quoted
+values only, and an autolink such as ``<https://...>`` is not an element.
 
 This is a check of the forms the project's documents use, not a Markdown
 parser. What it does not see:
@@ -41,14 +50,20 @@ parser. What it does not see:
 * a shortcut reference, ``[label]`` on its own, is not checked against the
   definitions: it cannot be told from ordinary square brackets;
 * an indented code block and an HTML comment are read as prose, so a link
-  or a tag inside one is checked although no reader would see it. That
-  errs on the side of failing.
+  or a tag inside one is checked although no reader would see it;
+* a code span wrapped over two lines is not recognised as one, so its
+  content is read as prose;
+* a heading or a list item is not told apart from the lines next to it, so
+  square brackets or an HTML element left open on one of them may run on
+  into the next line.
+
+The last three err on the side of failing.
 
 Run as ``python -m devtools.docscheck`` from the repository root.
 """
 
 import argparse
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 import pathlib
 import posixpath
 import re
@@ -68,13 +83,28 @@ _DEFINITION: Final = re.compile(
     r"\s{0,3}\[(?P<label>[^\]^][^\]]*)\]:\s*(?P<target>\S+)"
 )
 _REFERENCE: Final = re.compile(r"\[([^\[\]]+)\]\[([^\[\]]*)\]")
-_ELEMENT: Final = re.compile(r"<[A-Za-z][^<>]*>")
-_ATTRIBUTE: Final = re.compile(
-    r"""\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))""",
-    re.IGNORECASE,
+# An HTML element: a name that ends at white space, `/` or `>`, so that an
+# autolink such as `<https://...>` or `<a@example.org>` is not one, then
+# attributes up to the `>` that ends it. A quoted value is taken whole, an
+# angle bracket inside it included.
+_ELEMENT: Final = re.compile(
+    r"""<[A-Za-z][A-Za-z0-9-]*(?=[\s/>])"""
+    r"""(?P<body>(?:"[^"]*"|'[^']*'|[^"'<>])*)>"""
 )
+# One attribute, with or without a value, or a quoted value standing on its
+# own. Taken one after another, they keep text inside a value from being
+# read as an attribute.
+_ATTRIBUTE: Final = re.compile(
+    r"""(?P<name>[^\s"'<>/=]+)"""
+    r"""(?:\s*=\s*(?P<value>"[^"]*"|'[^']*'|[^\s"'<>=`]+))?"""
+    r"""|"[^"]*"|'[^']*'"""
+)
+_LINK_ATTRIBUTES: Final = frozenset({"href", "src"})
 _BRACKETS: Final = re.compile(r"\[([^\[\]]*)\]")
-_TAG_BREAK: Final = re.compile(r"[\s,;]+")
+# A reference tag: `R-` and a name of letters, digits, hyphens and
+# underscores, not run on from a word, a hyphen or a slash. Punctuation
+# after the name, such as `:` or `.`, is not part of the tag.
+_TAG: Final = re.compile(r"(?<![\w/-])R-[^\W_][\w-]*")
 _TAG_DEFINITION: Final = re.compile(r"\|\s*(R-[A-Z0-9][A-Z0-9-]*)[\s|]")
 _SCHEME: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 _CELL_BREAK: Final = re.compile(r"(?<!\\)\|")
@@ -116,7 +146,9 @@ def _prose_lines(lines: Sequence[str]) -> Iterator[tuple[int, str | None]]:
 
 
 def _targets(line: str) -> Iterator[str]:
-    # The link targets on one line of prose, code spans removed.
+    # The destinations of the Markdown links on one line of prose, code
+    # spans removed: inline links, images and reference definitions.
+    targets = []
     for found in _INLINE_LINK.finditer(line):
         depth = 1
         end = found.end()
@@ -124,14 +156,73 @@ def _targets(line: str) -> Iterator[str]:
             depth += {"(": 1, ")": -1}.get(line[end], 0)
             end += 1
         if not depth:
-            yield line[found.end() : end - 1]
+            targets.append(line[found.end() : end - 1])
     definition = _DEFINITION.match(line)
     if definition is not None:
-        yield definition.group("target")
-    for element in _ELEMENT.findall(line):
-        for found in _ATTRIBUTE.finditer(element):
+        targets.append(definition.group("target"))
+    for target in targets:
+        target = target.strip()
+        if target.startswith("<"):
             # In angle brackets, as Markdown writes a target with spaces.
-            yield f"<{found.group(1) or found.group(2) or found.group(3)}>"
+            yield target[1:].partition(">")[0]
+        else:
+            # Without the title that may follow it.
+            yield target.partition(" ")[0]
+
+
+def _element_links(text: str) -> Iterator[tuple[int, str]]:
+    # The `href` and `src` values of the HTML elements in a paragraph, each
+    # with the offset at which it stands. An empty value is a link within
+    # the same page, as in a browser.
+    for element in _ELEMENT.finditer(text):
+        body = element.group("body")
+        for attribute in _ATTRIBUTE.finditer(body):
+            name, value = attribute.group("name", "value")
+            if value is None or name.casefold() not in _LINK_ATTRIBUTES:
+                continue
+            offset = element.start("body") + attribute.start("value")
+            if value[0] in "\"'":
+                value = value[1:-1]
+            yield offset, value
+
+
+def _paragraphs(
+    lines: Iterable[tuple[int, str]],
+) -> Iterator[tuple[list[int], str]]:
+    """Joins the lines of each paragraph of prose.
+
+    A paragraph is a run of consecutive lines that ends at a blank line or
+    a code fence. A table row stands alone, so nothing runs on from one row
+    into the next or into the text around the table.
+
+    Yields:
+        The numbers of a paragraph's lines and its text, the lines joined
+        by line breaks.
+    """
+    numbers: list[int] = []
+    texts: list[str] = []
+    for number, line in lines:
+        is_row = line.lstrip().startswith("|")
+        # A blank line is not kept, so the line after it does not follow on.
+        joins = (
+            numbers
+            and number == numbers[-1] + 1
+            and not is_row
+            and not texts[-1].lstrip().startswith("|")
+        )
+        if numbers and not joins:
+            yield numbers, "\n".join(texts)
+            numbers, texts = [], []
+        if line.strip():
+            numbers.append(number)
+            texts.append(line)
+    if numbers:
+        yield numbers, "\n".join(texts)
+
+
+def _line(numbers: Sequence[int], paragraph: str, offset: int) -> int:
+    # The number of the line on which `offset` of a joined paragraph falls.
+    return numbers[paragraph.count("\n", 0, offset)]
 
 
 def _label(text: str) -> str:
@@ -139,22 +230,10 @@ def _label(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _tags(line: str) -> Iterator[str]:
-    # The reference tags on one line of prose: every word that starts `R-`
-    # inside a pair of square brackets.
-    for group in _BRACKETS.findall(line):
-        for word in _TAG_BREAK.split(group):
-            if word.startswith("R-") and word != "R-":
-                yield word
-
-
 def _link_problem(source: str, target: str, tracked: set[str]) -> str | None:
-    # None if the target needs no check or resolves; otherwise what is wrong.
+    # None if the destination needs no check or resolves; otherwise what is
+    # wrong with it.
     target = target.strip()
-    if target.startswith("<"):
-        target = target[1:].partition(">")[0]
-    else:
-        target = target.partition(" ")[0]
     path = urllib.parse.unquote(re.split(r"[#?]", target, maxsplit=1)[0])
     if not path or _SCHEME.match(target) or target.startswith("//"):
         return None
@@ -243,36 +322,50 @@ def check_file(
         )
         if definition is not None
     }
+    lines = []
     for number, line in prose_lines:
         if line is None:
             problems.append((number, "code fence is never closed"))
             continue
+        lines.append((number, line))
         if line.lstrip().startswith("|"):
             table.append((number, line))
         elif table:
             problems.extend(_table_problems(table))
             table = []
-        prose = _CODE_SPAN.sub("", line)
-        for target in _targets(prose):
+        for target in _targets(_CODE_SPAN.sub("", line)):
             problem = _link_problem(source, target, tracked)
             if problem is not None:
                 problems.append((number, problem))
-        for shown, label in _REFERENCE.findall(prose):
-            if _label(label or shown) not in labels:
-                problems.append(
-                    (
-                        number,
-                        f"link label [{label or shown}] is not defined in "
-                        "this file",
-                    )
-                )
-        for tag in _tags(prose):
-            if tag not in tags:
-                problems.append(
-                    (number, f"reference tag [{tag}] is not in {REFERENCES}")
-                )
     if table:
         problems.extend(_table_problems(table))
+    for numbers, paragraph in _paragraphs(lines):
+        # A code span does not cross a line here, so no line is lost.
+        prose = _CODE_SPAN.sub("", paragraph)
+        for offset, target in _element_links(prose):
+            problem = _link_problem(source, target, tracked)
+            if problem is not None:
+                problems.append((_line(numbers, prose, offset), problem))
+        for found in _REFERENCE.finditer(prose):
+            shown, label = found.groups()
+            if _label(label or shown) not in labels:
+                written = (label or shown).replace("\n", " ")
+                problems.append(
+                    (
+                        _line(numbers, prose, found.start()),
+                        f"link label [{written}] is not defined in this file",
+                    )
+                )
+        for group in _BRACKETS.finditer(prose):
+            for tag in _TAG.finditer(group.group(1)):
+                if tag.group() not in tags:
+                    problems.append(
+                        (
+                            _line(numbers, prose, group.start(1) + tag.start()),
+                            f"reference tag [{tag.group()}] is not in "
+                            f"{REFERENCES}",
+                        )
+                    )
     return sorted(problems)
 
 
