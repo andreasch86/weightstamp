@@ -168,6 +168,22 @@ def test_an_unlisted_use_beside_a_listed_one_fails(repo: GitRepo) -> None:
     assert uses(problems) == [f'README.md:3: "{WORD}"']
 
 
+def test_an_unlisted_use_before_a_listed_one_fails(repo: GitRepo) -> None:
+    """A sentence excuses nothing that stands before it in the file."""
+    files = {"README.md": f"Now it is {WORD}.\n\n{DISCLAIMER}\n"}
+    problems = check(repo, files, entry("README.md", DISCLAIMER))
+    assert uses(problems) == [f'README.md:1: "{WORD}"']
+
+
+def test_a_fragment_may_start_or_end_with_the_word(repo: GitRepo) -> None:
+    """The first and the last word of a listed fragment are excused too."""
+    starts = f"{WORD} by nobody"
+    ends = f"never {WORD}"
+    files = {"doc.md": f"It is {starts}.\nIt was {ends}.\n"}
+    listed = [entry("doc.md", starts), entry("doc.md", ends)]
+    assert check(repo, files, *listed) == []
+
+
 def test_an_entry_excuses_only_the_file_it_names(repo: GitRepo) -> None:
     """The same sentence in another file is a new use."""
     files = {"README.md": DISCLAIMER + "\n", "docs/x.md": DISCLAIMER + "\n"}
