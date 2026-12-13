@@ -102,19 +102,25 @@ commit that changes only configuration or documents needs no test commit.
 Two things make a pair show nothing, and fail the replay. The `test:`
 commit has to hold a test that fails, or that pytest cannot yet import; a
 file with no test in it does not count. And between the `test:` commit and
-the code commit nothing may change, apart from the code, that decides how
-the tests run: nothing under `tests/`, no `conftest.py` anywhere, no
-`pytest.ini`, `.pytest.ini`, `pytest.toml` or `.pytest.toml`, and not the
-`[tool.pytest]` or `[tool.pytest.ini_options]` tables of `pyproject.toml`;
-the rest of that file may change. That holds for a side branch merged in
-between as well. The code has to pass the tests as they were committed,
-under the same settings; for a pair that changes any of these the replay
-runs nothing and names what changed. If a test needs changing, change it
-in a new `test:` commit.
+the code commit none of these may change: nothing under `tests/`, no
+`conftest.py` anywhere, no `pytest.ini`, `.pytest.ini`, `pytest.toml` or
+`.pytest.toml`, and not the `[tool.pytest]` or `[tool.pytest.ini_options]`
+tables of `pyproject.toml`; the rest of that file may change. That holds
+for a side branch merged in between as well. The code has to pass the
+tests as they were committed, under the same settings; for a pair that
+changes any of these the replay runs nothing and names what changed. If a
+test needs changing, change it in a new `test:` commit.
 
 The replay is evidence for the reviewer, not proof. It counts a test that
-pytest cannot import as failing, whatever the reason, and code under
-`src/` or `devtools/` can still make a test pass dishonestly.
+pytest cannot import as failing, whatever the reason. It compares nothing
+beyond the files and tables above, so anything outside `tests/` that the
+tests import or read can still make a test pass dishonestly: code under
+`src/` or `devtools/`, a helper module elsewhere in the tree (pytest's
+settings put the repository root on the import path), or the file that a
+test file committed as a link points to. Nor does it compare the
+dependencies: a pytest plugin, or another pytest, that arrives with the
+code commit through `pyproject.toml` and `uv.lock` changes how the tests
+run and is not refused. Read the lockfile diff of every code commit.
 
 Coverage is 100 % of lines and branches, with no exclusions of any kind:
 `# pragma: no cover` has no effect, and there is no list of omitted files

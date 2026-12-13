@@ -41,18 +41,25 @@ pass. It prints one line per pair: the "red then green" evidence. A ``feat``
 or ``fix`` commit on code that has no ``test`` commit directly before it, or
 whose ``test`` commit adds or changes no test file under ``tests/``, cannot
 show that evidence and fails the replay as well. So does a pair in which,
-between the ``test`` commit and the code commit, something besides the code
-changed that decides how the tests run: a file under ``tests/``; a
-``conftest.py`` at any depth; a ``pytest.ini``, ``.pytest.ini``,
-``pytest.toml`` or ``.pytest.toml``; or pytest's settings in
-``pyproject.toml``, the ``[tool.pytest]`` table with
+between the ``test`` commit and the code commit, one of these changed: a
+file under ``tests/``; a ``conftest.py`` at any depth; a ``pytest.ini``,
+``.pytest.ini``, ``pytest.toml`` or ``.pytest.toml``; or pytest's settings
+in ``pyproject.toml``, the ``[tool.pytest]`` table with
 ``[tool.pytest.ini_options]`` inside it, compared as parsed TOML, so that
 the rest of that file may change. It does not matter whether the code
 commit made the change or a side branch merged in between: the code has to
 pass the tests as they were committed, under the same settings, and nothing
-is run for such a pair. Code under ``src/`` or ``devtools/`` can still make
-a test pass dishonestly, so the replay is evidence for a reviewer, not
-proof.
+is run for such a pair.
+
+Nothing else that decides how the tests run is compared, so the replay is
+evidence for a reviewer, not proof. Anything outside ``tests/`` that the
+tests import or read can still make a test pass dishonestly: code under
+``src/`` or ``devtools/``; a helper module elsewhere in the tree,
+importable because the project's pytest settings put the repository root
+on the import path; the file that a test file committed as a link points
+to. Nor are the dependencies compared: a pytest plugin, or another pytest,
+that arrives with the code commit through ``pyproject.toml`` and
+``uv.lock`` changes how the tests run and is not refused.
 
 Red is a failed test run, told by the exit statuses pytest uses: 1, tests
 ran and failed; 2, collection stopped, which is what importing a module that

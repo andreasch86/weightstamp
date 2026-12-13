@@ -202,16 +202,24 @@ this is a stopgap that reaches only the owner.
   judge.
 * Bad: **the replay is evidence for the reviewer, not proof.** It refuses
   a code commit that changes its own test, and more widely any pair in
-  which, between the `test` commit and the code commit, something that
-  decides how the tests run changed besides the code: anything under
-  `tests/`, a `conftest.py` at any depth, a `pytest.ini`, `.pytest.ini`,
-  `pytest.toml` or `.pytest.toml`, or the `[tool.pytest]` or
-  `[tool.pytest.ini_options]` tables of `pyproject.toml`. Those tables are
-  compared as parsed TOML, so code commits may change the rest of that
-  file. A side branch merged between the two commits counts as well, and
-  nothing is run for such a pair. But code under `src/` or `devtools/` can
-  still make a test pass dishonestly, for one by recognising what the test
-  feeds it.
+  which, between the `test` commit and the code commit, one of these
+  changed: anything under `tests/`, a `conftest.py` at any depth, a
+  `pytest.ini`, `.pytest.ini`, `pytest.toml` or `.pytest.toml`, or the
+  `[tool.pytest]` or `[tool.pytest.ini_options]` tables of
+  `pyproject.toml`. Those tables are compared as parsed TOML, so code
+  commits may change the rest of that file. A side branch merged between
+  the two commits counts as well, and nothing is run for such a pair.
+  Nothing else that decides how the tests run is compared, and anything
+  outside `tests/` that the tests import or read can still make a test
+  pass dishonestly: code under `src/` or `devtools/`, for one by
+  recognising what the test feeds it; a helper module elsewhere in the
+  tree, which a test can import because pytest's settings put the
+  repository root on the import path; and the file that a test file
+  committed as a link points to. Nor are the dependencies compared: a
+  pytest plugin, or another pytest, that arrives with the code commit
+  through `pyproject.toml` and `uv.lock` changes how the tests run and is
+  not refused, so the review of a code commit reads its lockfile diff as
+  well.
 * Bad: that the owner's sign-off on a merge covers the assistant's commits
   is this project's own construction. The certificate was written in 2004
   and 2006 and does not mention AI tools; what the owner's declaration
