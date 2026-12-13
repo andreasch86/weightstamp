@@ -799,6 +799,57 @@ def test_check_fails_and_names_each_commit(
     assert output[2] == f"commits: 2 problem(s) in {base}..HEAD"
 
 
+def merge_with_a_change_of_its_own(repo: GitRepo) -> str:
+    """Merges a side branch and adds a file in the merge commit itself."""
+    repo.git("checkout", "--quiet", "-b", "side")
+    by_person(repo, "docs: on the side", {"docs/s.md": "s\n"})
+    repo.git("checkout", "--quiet", "main")
+    by_person(repo, "docs: on main", {"docs/m.md": "m\n"})
+    repo.git("merge", "--quiet", "--no-ff", "--no-commit", "side")
+    repo.track({"src/pkg/slipped_in.py": "x = 1\n"})
+    repo.git("commit", "--quiet", "-m", "whatever subject, no sign-off")
+    assert commits.load_commit(repo.root, "HEAD").is_merge
+    return repo.head()
+
+
+def test_check_names_the_merge_commits_it_leaves_out(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A merge commit is held to no rule, and the output says which.
+
+    A merge commit can carry changes of its own. The check does not judge
+    them; it names every merge commit it left out, so that a passing run
+    does not read as if it had.
+    """
+    base = start(repo)
+    merge = merge_with_a_change_of_its_own(repo)
+    arguments = ["check", "--root", str(repo.root), "--base", base]
+    assert commits.main([*arguments, "--head", "HEAD"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f'commits: not checked: {short(merge)} "whatever subject, no '
+        'sign-off": a merge commit; what it changes itself is held to none '
+        "of these rules",
+        f"commits: 2 commit(s) in {base}..HEAD follow the subject, order and "
+        "sign-off rules; 1 merge commit(s) not checked",
+    ]
+
+
+def test_check_names_the_merge_commits_when_it_fails_too(
+    repo: GitRepo, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Problems first, then what was left out, then the count."""
+    base = start(repo)
+    merge = merge_with_a_change_of_its_own(repo)
+    bad = repo.commit("docs: unsigned")
+    arguments = ["check", "--root", str(repo.root), "--base", base]
+    assert commits.main([*arguments, "--head", "HEAD"]) == 1
+    output = capsys.readouterr().out.splitlines()
+    assert len(output) == 3
+    assert output[0].startswith(f'{short(bad)} "docs: unsigned": must carry')
+    assert output[1].startswith(f"commits: not checked: {short(merge)} ")
+    assert output[2] == f"commits: 1 problem(s) in {base}..HEAD"
+
+
 def test_check_passes_on_an_empty_range(
     repo: GitRepo, capsys: pytest.CaptureFixture[str]
 ) -> None:
