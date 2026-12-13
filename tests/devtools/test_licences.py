@@ -29,6 +29,7 @@ from devtools import licences
 BSD_NAME = "License :: OSI Approved :: BSD License"
 APACHE_NAME = "License :: OSI Approved :: Apache Software License"
 MPL_NAME = "License :: OSI Approved :: Mozilla Public License 2.0 (MPL 2.0)"
+GPL_NAME = "License :: OSI Approved :: GNU General Public License (GPL)"
 
 POLICY = f"""\
 allowed = ["MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0"]
@@ -79,24 +80,56 @@ ruled = 2026-12-13
 
 [[determinations]]
 name = "sigstore-models"
+version = "0.0.8"
+declared = []
 licence = "MIT"
 evidence = "the licence file in the wheel is the MIT licence"
 date = 2026-12-09
 
 [[determinations]]
 name = "grimp"
+version = "3.20"
+declared = ["{BSD_NAME}"]
 licence = "BSD-2-Clause"
 evidence = "the licence file in the wheel"
 date = 2026-12-13
 
 [[determinations]]
 name = "oddball"
+version = "1.0"
+declared = []
+licence = "MIT"
+evidence = "the licence file in the wheel"
+date = 2026-12-13
+
+[[determinations]]
+name = "custom"
+version = "1.0"
+declared = ["Custom licence, see LICENSE"]
+licence = "MIT"
+evidence = "the licence file in the wheel"
+date = 2026-12-13
+
+[[determinations]]
+name = "twofold"
+version = "1.0"
+declared = ["{APACHE_NAME}", "Apache 2.0"]
+licence = "Apache-2.0"
+evidence = "the licence file in the wheel"
+date = 2026-12-13
+
+[[determinations]]
+name = "misjudged"
+version = "1.0"
+declared = ["{BSD_NAME}"]
 licence = "MIT"
 evidence = "the licence file in the wheel"
 date = 2026-12-13
 
 [[determinations]]
 name = "copyleft"
+version = "1.0"
+declared = []
 licence = "GPL-3.0-only"
 evidence = "the licence file in the wheel"
 date = 2026-12-13
@@ -166,7 +199,10 @@ def policy(policy_file: pathlib.Path) -> licences.Policy:
 
 
 def judge(
-    policy: licences.Policy, name: str, *entries: dict[str, Any]
+    policy: licences.Policy,
+    name: str,
+    *entries: dict[str, Any],
+    version: str = "1.0",
 ) -> licences.Verdict:
     """Reads one component as the gate would and applies the policy."""
     declared = tuple(
@@ -174,7 +210,7 @@ def judge(
     )
     assert len(declared) == len(entries)
     return licences.evaluate(
-        licences.Component(name, "1.0", declared, ""), policy
+        licences.Component(name, version, declared, ""), policy
     )
 
 
@@ -291,6 +327,8 @@ def test_the_policy_loads(policy: licences.Policy) -> None:
     )
     assert policy.determinations["grimp"] == licences.Determination(
         name="grimp",
+        version="3.20",
+        declared=(BSD_NAME,),
         licence="BSD-2-Clause",
         evidence="the licence file in the wheel",
         date=datetime.date(2026, 12, 13),
@@ -322,6 +360,8 @@ ruled = 2026-12-09
 DETERMINATION = """
 [[determinations]]
 name = "pkg"
+version = "1.0"
+declared = ["MIT licence"]
 licence = "MIT"
 evidence = "the licence file"
 date = 2026-12-09
@@ -452,9 +492,47 @@ date = 2026-12-09
         ),
         pytest.param(
             'allowed = ["MIT"]\n' + DETERMINATION.replace("evidence", "proof"),
-            "determinations entry 1 needs exactly the keys name, licence, "
-            "evidence, date",
+            "determinations entry 1 needs exactly the keys name, version, "
+            "declared, licence, evidence, date",
             id="determination wrong key",
+        ),
+        pytest.param(
+            'allowed = ["MIT"]\n'
+            + DETERMINATION.replace('version = "1.0"\n', ""),
+            "determinations entry 1 needs exactly the keys",
+            id="determination without a version",
+        ),
+        pytest.param(
+            'allowed = ["MIT"]\n' + DETERMINATION.replace('"1.0"', '" "'),
+            "determinations entry 1: name, version, licence, evidence must "
+            "each be non-empty text",
+            id="determination blank version",
+        ),
+        pytest.param(
+            'allowed = ["MIT"]\n'
+            + DETERMINATION.replace('declared = ["MIT licence"]\n', ""),
+            "determinations entry 1 needs exactly the keys",
+            id="determination without what was declared",
+        ),
+        pytest.param(
+            'allowed = ["MIT"]\n'
+            + DETERMINATION.replace('["MIT licence"]', '"MIT licence"'),
+            "determinations entry 1: declared must be a list of the licence "
+            "entries the bill of materials gives, each non-empty text; an "
+            "empty list if it gives none",
+            id="determination declared not a list",
+        ),
+        pytest.param(
+            'allowed = ["MIT"]\n'
+            + DETERMINATION.replace('["MIT licence"]', '["MIT licence", 1]'),
+            "determinations entry 1: declared must be a list",
+            id="determination declared holds a number",
+        ),
+        pytest.param(
+            'allowed = ["MIT"]\n'
+            + DETERMINATION.replace('["MIT licence"]', '[" "]'),
+            "determinations entry 1: declared must be a list",
+            id="determination declared holds blank text",
         ),
         pytest.param(
             'allowed = ["MIT"]\n' + DETERMINATION.replace('"MIT"', '"MIT!"'),
@@ -806,9 +884,10 @@ def test_an_unknown_licence_passes_with_a_manual_determination(
     policy: licences.Policy,
 ) -> None:
     """A determination also settles text that cannot be read."""
-    verdict = judge(policy, "oddball", named("Custom licence, see LICENSE"))
+    verdict = judge(policy, "custom", named("Custom licence, see LICENSE"))
     assert verdict.problem is None
     assert verdict.licence == "MIT"
+    assert verdict.determination == policy.determinations["custom"]
 
 
 def test_a_determination_does_not_make_a_licence_acceptable(
@@ -836,7 +915,7 @@ def test_an_ambiguous_bsd_passes_with_a_determination(
     policy: licences.Policy,
 ) -> None:
     """A determination that names one of the possible licences settles it."""
-    verdict = judge(policy, "grimp", named(BSD_NAME))
+    verdict = judge(policy, "grimp", named(BSD_NAME), version="3.20")
     assert verdict.problem is None
     assert verdict.licence == "BSD-2-Clause"
     assert verdict.determination == policy.determinations["grimp"]
@@ -845,14 +924,79 @@ def test_an_ambiguous_bsd_passes_with_a_determination(
 def test_a_determination_must_be_a_licence_the_name_can_denote(
     policy: licences.Policy,
 ) -> None:
-    """A determination cannot contradict what the metadata says."""
-    verdict = judge(policy, "oddball", named(BSD_NAME))
+    """A determination cannot contradict the metadata it was made for."""
+    verdict = judge(policy, "misjudged", named(BSD_NAME))
     assert verdict.problem == (
         f'MIT is not a licence that "{BSD_NAME}" can denote'
     )
-    assert judge(policy, "grimp", named(APACHE_NAME)).problem == (
-        f'BSD-2-Clause is not a licence that "{APACHE_NAME}" can denote'
+
+
+def test_a_determination_settles_only_the_release_it_was_made_for(
+    policy: licences.Policy,
+) -> None:
+    """Another version is another licence file: it has to be read again."""
+    verdict = judge(policy, "grimp", named(BSD_NAME), version="4.0")
+    assert verdict.licence is None
+    assert verdict.problem == (
+        "the manual determination of 2026-12-13 settles grimp 3.20 "
+        f'declaring "{BSD_NAME}", but the bill of materials has grimp 4.0 '
+        f'declaring "{BSD_NAME}": inspect this release and record the '
+        "determination again (ADR 0004, rule 4)"
     )
+
+
+@pytest.mark.parametrize(
+    ("entries", "now"),
+    [
+        pytest.param([named(GPL_NAME)], f'"{GPL_NAME}"', id="another name"),
+        pytest.param(
+            [named(BSD_NAME), named("License :: Other/Proprietary License")],
+            f'"{BSD_NAME}"; "License :: Other/Proprietary License"',
+            id="one entry more",
+        ),
+        pytest.param([named(APACHE_NAME)], f'"{APACHE_NAME}"', id="a family"),
+        pytest.param([], "nothing", id="nothing any more"),
+    ],
+)
+def test_a_determination_settles_only_what_it_records_as_declared(
+    policy: licences.Policy, entries: list[dict[str, Any]], now: str
+) -> None:
+    """A determination is no answer to metadata nobody inspected.
+
+    If the package declares anything but what the determination records,
+    the old conclusion does not carry over, whatever the new text says.
+    """
+    verdict = judge(policy, "grimp", *entries, version="3.20")
+    assert verdict.licence is None
+    assert verdict.problem == (
+        "the manual determination of 2026-12-13 settles grimp 3.20 "
+        f'declaring "{BSD_NAME}", but the bill of materials has grimp 3.20 '
+        f"declaring {now}: inspect this release and record the determination "
+        "again (ADR 0004, rule 4)"
+    )
+
+
+def test_a_determination_for_blank_metadata_covers_only_blank_metadata(
+    policy: licences.Policy,
+) -> None:
+    """Recorded as declaring nothing, it does not settle later free text."""
+    verdict = judge(policy, "oddball", named("Custom licence, see LICENSE"))
+    assert verdict.problem is not None
+    assert verdict.problem.startswith(
+        "the manual determination of 2026-12-13 settles oddball 1.0 "
+        "declaring nothing, but the bill of materials has oddball 1.0 "
+        'declaring "Custom licence, see LICENSE"'
+    )
+
+
+def test_the_order_of_the_declared_entries_does_not_matter(
+    policy: licences.Policy,
+) -> None:
+    """The same entries in another order are the same metadata."""
+    entries = [named("Apache 2.0"), named(APACHE_NAME)]
+    assert judge(policy, "twofold", *entries).problem is None
+    assert judge(policy, "twofold", *entries[::-1]).problem is None
+    assert judge(policy, "twofold", entries[0]).problem is not None
 
 
 def test_an_ambiguous_name_beside_a_specific_identifier_is_settled(
@@ -988,7 +1132,7 @@ def test_an_exception_and_a_determination_work_together(
     policy: licences.Policy,
 ) -> None:
     """Blank metadata, a recorded determination and a matching exception."""
-    verdict = judge(policy, "sigstore-models")
+    verdict = judge(policy, "sigstore-models", version="0.0.8")
     assert verdict.problem is None
     assert verdict.licence == "MIT"
     assert verdict.exception == policy.exceptions["sigstore-models"]
@@ -1011,7 +1155,7 @@ def test_the_report_names_what_was_relied_on_and_what_was_idle(
     """Idle exceptions and determinations are reported, not failed."""
     verdicts = [
         judge(policy, "attrs", ident("MIT")),
-        judge(policy, "grimp", named(BSD_NAME)),
+        judge(policy, "grimp", named(BSD_NAME), version="3.20"),
         judge(policy, "hypothesis", ident("MPL-2.0")),
         judge(policy, "Typing_Extensions", ident("PSF-2.0")),
     ]
@@ -1022,7 +1166,7 @@ def test_the_report_names_what_was_relied_on_and_what_was_idle(
         "licences: named exceptions matching no component (no failure): cffi, "
         "mldsa, sigstore-models",
         "licences: manual determinations not needed (no failure): copyleft, "
-        "oddball, sigstore-models",
+        "custom, misjudged, oddball, sigstore-models, twofold",
     ]
 
 
@@ -1356,27 +1500,32 @@ def test_the_projects_determinations_settle_what_they_must() -> None:
     """Each determination names a licence its metadata can denote.
 
     One package has blank metadata; the others give only an ambiguous
-    classifier.
+    classifier. Each is judged here as the release, and with the metadata,
+    that its determination records.
     """
     policy = licences.load_policy(REPOSITORY / licences.POLICY_FILE)
     assert {
-        key: licences.show(item.licence)
+        key: (item.declared, licences.show(item.licence))
         for key, item in policy.determinations.items()
     } == {
-        "sigstore-models": "MIT",
-        "pathspec": "MPL-2.0",
-        "arrow": "Apache-2.0",
-        "pip-api": "Apache-2.0",
-        "pip-audit": "Apache-2.0",
-        "sortedcontainers": "Apache-2.0",
-        "grimp": "BSD-2-Clause",
-        "import-linter": "BSD-2-Clause",
+        "sigstore-models": ((), "MIT"),
+        "pathspec": ((MPL_NAME,), "MPL-2.0"),
+        "arrow": ((APACHE_NAME,), "Apache-2.0"),
+        "pip-api": ((APACHE_NAME,), "Apache-2.0"),
+        "pip-audit": ((APACHE_NAME,), "Apache-2.0"),
+        "sortedcontainers": ((APACHE_NAME,), "Apache-2.0"),
+        "grimp": ((BSD_NAME,), "BSD-2-Clause"),
+        "import-linter": ((BSD_NAME,), "BSD-2-Clause"),
     }
-    assert judge(policy, "sigstore-models").problem is None
-    assert judge(policy, "grimp", named(BSD_NAME)).problem is None
-    assert judge(policy, "pip_audit", named(APACHE_NAME)).problem is None
-    assert judge(policy, "pip_audit", named(BSD_NAME)).problem is not None
-    assert judge(policy, "pathspec", named(MPL_NAME)).problem is None
+    for key, item in policy.determinations.items():
+        entries = [named(name) for name in item.declared]
+        settled = judge(policy, key, *entries, version=item.version)
+        assert settled.problem is None, key
+        assert settled.determination == item
+        moved_on = judge(policy, key, *entries, version=item.version + ".1")
+        assert moved_on.problem is not None, key
+    audit = policy.determinations["pip-audit"].version
+    assert judge(policy, "pip_audit", named(BSD_NAME), version=audit).problem
     assert (
         judge(policy, "certifi", ident("MPL-2.0"), named(MPL_NAME)).problem
         is None
