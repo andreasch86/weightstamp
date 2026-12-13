@@ -27,11 +27,16 @@ stopping a run.
 
 import json
 import pathlib
+import shutil
 import subprocess
 import sys
 import tomllib
+import types
+from typing import cast
 
 import pytest
+
+from tests import conftest
 
 
 # Every construct below is one that coverage.py leaves out of its report by
@@ -191,6 +196,70 @@ def test_a_run_with_settings_from_another_file_stops(
 
     assert run.returncode == 4, run.stdout + run.stderr
     assert f"pytest read its settings from {other}," in run.stderr
+
+
+@pytest.mark.parametrize(
+    "name", ["pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini"]
+)
+def test_a_settings_file_beside_pyproject_stops_the_run(
+    repository_root: pathlib.Path, tmp_path: pathlib.Path, name: str
+) -> None:
+    """A settings file at the root, beside ``pyproject.toml``, stops a run.
+
+    There the other file is in the same directory as ``pyproject.toml``, so
+    the check has to compare the file's name as well. Copies of
+    ``pyproject.toml`` and ``tests/conftest.py`` in a temporary directory
+    stand in for the repository, so that nothing is written into it.
+    """
+    (tmp_path / "tests").mkdir()
+    shutil.copy(repository_root / "tests" / "conftest.py", tmp_path / "tests")
+    shutil.copy(repository_root / "pyproject.toml", tmp_path)
+    other = tmp_path / name
+    other.write_text("[pytest]\n", encoding="utf-8")
+
+    # The command is this interpreter and arguments written in this file.
+    run = subprocess.run(  # noqa: S603
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            str(tmp_path / "tests"),
+        ],
+        capture_output=True,
+        check=False,
+        cwd=tmp_path,
+        text=True,
+        timeout=120,
+    )
+
+    assert run.returncode == 4, run.stdout + run.stderr
+    assert f"pytest read its settings from {other}," in run.stderr
+
+
+def test_a_link_to_pyproject_under_another_name_stops_the_run() -> None:
+    """A ``pytest.toml`` that links to ``pyproject.toml`` is another file.
+
+    pytest reads a ``pytest.toml`` for a ``[pytest]`` table, which
+    ``pyproject.toml`` does not have, so through such a link the run would
+    have no settings and no coverage gate. The check resolves links in the
+    directory, not in the name, and stops it. A path whose ``resolve()``
+    leads to ``pyproject.toml`` stands in for the link, which Windows makes
+    only with a privilege; the settings file itself passes.
+    """
+    settings = conftest._SETTINGS_FILE
+    link = types.SimpleNamespace(
+        name="pytest.toml", parent=settings.parent, resolve=lambda: settings
+    )
+
+    with pytest.raises(pytest.UsageError, match="read its settings from"):
+        conftest.pytest_configure(
+            cast(pytest.Config, types.SimpleNamespace(inipath=link))
+        )
+    conftest.pytest_configure(
+        cast(pytest.Config, types.SimpleNamespace(inipath=settings))
+    )
 
 
 def test_nothing_is_hidden_from_the_measurement(
