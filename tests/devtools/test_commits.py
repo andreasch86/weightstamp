@@ -1328,6 +1328,43 @@ def test_a_merge_with_a_persons_sign_off_passes(
             "github-actions[bot] <a@b.example>; Claude <noreply@anthropic.com>",
             id="a bot and the assistant",
         ),
+        pytest.param(["Signed-off-by: <>"], "<>", id="nothing at all"),
+        pytest.param(["Signed-off-by: x <>"], "x <>", id="an empty address"),
+        pytest.param(
+            ["Signed-off-by: <ada@example.org>"],
+            "<ada@example.org>",
+            id="no name",
+        ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester <not-an-address>"],
+            "Ada Tester <not-an-address>",
+            id="an address without an at sign",
+        ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester <@example.org>"],
+            "Ada Tester <@example.org>",
+            id="nothing before the at sign",
+        ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester <ada@>"],
+            "Ada Tester <ada@>",
+            id="nothing after the at sign",
+        ),
+        pytest.param(
+            ["Signed-off-by: Ada Tester <ada @example.org>"],
+            "Ada Tester <ada @example.org>",
+            id="a space in the address",
+        ),
+        pytest.param(
+            ["Signed-off-by: GitHub <noreply@github.com>"],
+            "GitHub <noreply@github.com>",
+            id="GitHub's own address",
+        ),
+        pytest.param(
+            ["Signed-off-by: Somebody <NoReply@GitHub.com>"],
+            "Somebody <NoReply@GitHub.com>",
+            id="GitHub's own address under another name",
+        ),
     ],
 )
 def test_a_merge_without_a_persons_sign_off_fails(
