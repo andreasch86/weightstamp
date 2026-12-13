@@ -19,7 +19,8 @@ run as ``python -m devtools.<module>`` from the repository root, and uses
 the standard library only:
 
 * ``headers`` - the licence-header check (ADR 0004);
-* ``wording`` - the forbidden-claims check (hard rule 4).
+* ``wording`` - the forbidden-claims check (hard rule 4);
+* ``docscheck`` - relative links, reference tags, tables and code fences.
 
 Every gate returns 0 when it passes, 1 when it finds a problem and 2 when it
 could not run (for example, when Git or an input file is missing).
